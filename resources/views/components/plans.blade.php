@@ -9,4 +9,4 @@
 @endforeach</ul>
 @if(!$billing)<a class="btn {{ $p->id===2?'':'secondary' }}" href="{{ auth()->check()?'/billing':'/register' }}">Get started →</a>
 @elseif(!$pending && $p->id!==1)<a class="btn {{ $p->id===2?'':'secondary' }}" href="/checkout/{{ $p->id }}">{{ $current===$p->id?'Renew for one month':'Choose '.$p->name }} →</a>@endif
-</article>@endforeach</div><small>Daily allowances reset at 00:00 Pakistan time. Public YouTube links can be imported on the local desktop app.</small>
+</article>@endforeach</div><small>Daily allowances reset at 00:00 Pakistan time. YouTube imports require an available worker and an accessible public recording.</small>

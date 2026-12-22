@@ -39,6 +39,7 @@ export function setupImport({ preview, clear, reference, limit }) {
         request = null;
         selected = batch = null;
         $("transfer").hidden = true;
+        $("cancel-existing").hidden = true;
         $("retry-source").hidden = true;
         clear();
         $("save-source").hidden = true;
@@ -92,7 +93,11 @@ export function setupImport({ preview, clear, reference, limit }) {
         const signal = request.signal;
         buttons();
         message("");
+        $("cancel-existing").hidden = true;
         $("retry-source").hidden = true;
+        $("queue-label").textContent = yt()
+            ? "Video queue"
+            : "Local processing";
         $("job-quality").textContent = $("quality").value + "p · 9:16";
         showStage("download", "Connecting…");
         $("transfer").scrollIntoView({ block: "center" });

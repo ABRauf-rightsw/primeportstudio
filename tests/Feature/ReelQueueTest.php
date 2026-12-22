@@ -29,6 +29,7 @@ class ReelQueueTest extends TestCase
         $this->postJson($url, ['height' => 2160] + $data)->assertUnprocessable();
         $this->postJson($url, ['id' => 'invalid'] + $data)->assertUnprocessable();
         $job = $this->postJson($url, $data)->assertAccepted()->json('job');
+        $this->postJson($url, $data)->assertConflict();
         $dir = Queue::pushed(BuildReels::class)->first()->directory;
         try {
             Queue::assertPushed(BuildReels::class, fn ($work) => $work->settings['height'] === 720 && $work->queue === 'reels');
