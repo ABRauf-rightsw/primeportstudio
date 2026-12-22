@@ -14,6 +14,7 @@ const stages = {
     retry: 1,
     analyze: 2,
     render: 3,
+    transfer: 3,
     ready: 4,
 };
 let frame;
@@ -104,12 +105,40 @@ async function request(path, opts) {
     });
     if (!response.ok) {
         const error = await response.json().catch(() => ({}));
+        if (response.status === 409 && error.active_job) {
+            const button = $("cancel-existing");
+            button.hidden = false;
+            button.onclick = async () => {
+                if (
+                    !window.confirm(
+                        "Cancel your previous job? Its temporary clips will be removed.",
+                    )
+                )
+                    return;
+                button.disabled = true;
+                try {
+                    await request(
+                        endpoint + "/" + encodeURIComponent(error.active_job),
+                        { method: "DELETE" },
+                    );
+                    button.hidden = true;
+                    $("import-status").textContent =
+                        "Previous job cancelled. Select Retry to start this video.";
+                } catch (e) {
+                    $("import-status").textContent = e.message;
+                } finally {
+                    button.disabled = false;
+                }
+            };
+        }
         throw Error(
             response.status === 429
                 ? "Too many requests. Please wait a minute."
-                : response.status >= 500
-                  ? "The local queue is unavailable. Check the worker and retry."
-                  : error.message || "Could not open this video.",
+                : response.status === 503 && error.message
+                  ? error.message
+                  : response.status >= 500
+                    ? "The video queue is unavailable. Please retry shortly."
+                    : error.message || "Could not open this video.",
         );
     }
     return response;
@@ -132,6 +161,7 @@ export function discard(job) {
     if (job)
         fetch(endpoint + "/" + job, {
             method: "DELETE",
+            keepalive: true,
             headers: headers(),
         }).catch(() => {});
 }
@@ -146,7 +176,8 @@ export async function enqueue(id, signal) {
     ].map((t) => t.value);
     const saved = pending();
     if (saved?.data) delete saved.data.rights;
-    let job;
+    let job,
+        hosted = !!saved?.hosted;
     showStage("queued", "Waiting in queue");
     if (saved && JSON.stringify(saved.data) === JSON.stringify(data))
         job = saved.job;
@@ -156,12 +187,13 @@ export async function enqueue(id, signal) {
             body: JSON.stringify(data),
             signal,
         });
-        job = (await result.json()).job;
+        ({ job, hosted } = await result.json());
         try {
             sessionStorage.setItem(
                 key(),
                 JSON.stringify({
                     job,
+                    hosted,
                     data,
                     platforms,
                     resume: !$("resume").hidden,
@@ -172,6 +204,7 @@ export async function enqueue(id, signal) {
         } catch {}
     }
     const url = endpoint + "/" + job;
+    $("queue-label").textContent = hosted ? "Video queue" : "Local queue";
     const time = Date.now();
     let last,
         errors = 0;
@@ -184,16 +217,21 @@ export async function enqueue(id, signal) {
         } catch (e) {
             if (signal.aborted || !(e instanceof TypeError) || ++errors > 5)
                 throw e;
-            showStage("connect", "Reconnecting to local worker…");
+            showStage("connect", "Reconnecting to worker…");
             last = null;
             await new Promise((resolve) => setTimeout(resolve, 2000));
             continue;
         }
         const { stage, size, total, count, completed, rows } = state;
         if (stage === "failed") throw Error(state.message);
-        if (Date.now() - time > 1900000)
+        if (Date.now() - time > (hosted ? 5400000 : 1900000))
             throw Error("Job timed out. Check the local worker and retry.");
-        if (stage === "queued" && Date.now() - time > 20000)
+        if (stage === "queued" && hosted)
+            showStage(
+                stage,
+                "Waiting in queue · Position " + (state.position || 1),
+            );
+        else if (stage === "queued" && Date.now() - time > 20000)
             showStage(
                 stage,
                 "Still queued · Check that npm run worker is running",
@@ -238,6 +276,12 @@ export async function enqueue(id, signal) {
                 Math.floor((completed * 100 + pct) / count),
             );
         }
+        if (stage === "transfer")
+            showStage(
+                stage,
+                "Transferring video securely",
+                Math.floor((100 * size) / total),
+            );
         if (stage === "ready") {
             clipTrack(rows.length, rows.length, 100);
             showStage("render", "Opening " + rows.length + " clips", 100);
