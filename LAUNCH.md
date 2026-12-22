@@ -2,6 +2,8 @@
 
 ## Hosting and URLs
 
+See [the cPanel guide](CPANEL.md) for the on-demand importer and resource limits.
+
 1. Deploy the Laravel application on a PHP 8.3 host with MySQL, GD with WebP support, HTTPS, writable private storage and a web root pointing to public. The [Squarespace site builder](https://support.squarespace.com/hc/en-us/articles/205815928-Ways-to-add-custom-code-to-your-site) does not run PHP or SQL.
 2. Follow the [Squarespace domain instructions](https://support.squarespace.com/hc/en-us/articles/215744668-Point-a-Squarespace-domain-to-another-site) using the records supplied by the actual host. Preserve existing mail records. Use the main domain for Laravel when it owns the public content. If a separate Squarespace site occupies that address, use a dedicated subdomain for Laravel and link to it. Avoid publishing copies of articles on both sites.
 3. Set APP_URL to the chosen HTTPS origin, APP_ENV to production, APP_DEBUG to false, SESSION_SECURE_COOKIE to true and configure SMTP. Use a host allowlist, redirect alternate hosts and HTTP to the canonical origin with permanent redirects and configure trusted proxies for TLS termination. Add permanent redirects for any previous article URLs. Keep the root private and expose only public assets and the Laravel front controller.

@@ -2,153 +2,76 @@
 
 namespace App\Http\Controllers;
 
-use App\Jobs\BuildReels;
-use App\Jobs\ExpireReels;
 use App\Models\DailyQuota;
-use App\Models\ReelTask;
 use App\Services\Membership;
 use App\Services\ReelSlot;
+use App\Services\VideoSource;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Str;
 
 class YouTubeController extends Controller
 {
-    private function hosted(): bool
-    {
-        return strlen((string) config('services.youtube.worker_token')) >= 40;
-    }
+    private const TTL = 180;
 
-    private function directory(Request $request, string $job): string
-    {
-        abort_unless(app()->environment('local') && in_array($request->ip(), ['127.0.0.1', '::1'], true)
-            && in_array($request->getHost(), ['localhost', '127.0.0.1', '[::1]'], true), 403,
-            'YouTube processing has not been configured. Please contact support.');
-        $key = hash_hmac('sha256', $request->user()->id.':'.$job, config('app.key'));
-
-        return sys_get_temp_dir().'/pps-reels-'.$key;
-    }
-
-    public function __invoke(Request $request)
+    public function start(Request $request)
     {
         $job = (string) Str::uuid();
-        $hosted = $this->hosted();
-        if (! $hosted) {
-            $dir = $this->directory($request, $job);
-        }
+        ReelSlot::claim($request->user()->id, $job, self::TTL);
+
+        return response()->json(['job' => $job], 201);
+    }
+
+    public function heartbeat(Request $request, string $job)
+    {
+        abort_unless(ReelSlot::renew($request->user()->id, $job, self::TTL), 409, 'Your editing session expired. Retry the video.');
+
+        return response()->noContent();
+    }
+
+    public function cancel(Request $request, string $job)
+    {
+        ReelSlot::release($request->user()->id, $job);
+
+        return response()->noContent();
+    }
+
+    public function resolve(Request $request, VideoSource $source)
+    {
         $data = $request->validate([
             'id' => ['required', 'string', 'regex:/^[a-zA-Z0-9_-]{11}$/D'],
-            'height' => 'required|integer|in:720,1080', 'maximum' => 'required|integer|between:1,30',
+            'job' => 'required|uuid', 'height' => 'required|integer|in:720,1080',
+            'maximum' => 'required|integer|between:1,30',
             'shortest' => 'required|integer|between:5,180', 'longest' => 'required|integer|gte:shortest|max:180',
         ]);
         $user = $request->user();
         $plan = Membership::current($user)->plan;
         abort_if(! $plan->active || DailyQuota::current($user)->videos >= $plan->videos, 403, 'No video credits left today.');
         abort_if($data['maximum'] > $plan->clips, 403, 'Choose fewer clips for your plan.');
-        $settings = array_map('intval', $data);
-        $settings['id'] = $data['id'];
-        $settings['height'] = min($settings['height'], $plan->height);
-        $settings['minimum'] = $settings['maximum'];
-        $settings['seconds'] = $plan->seconds;
-        if ($hosted) {
-            ReelTask::sweep();
+        $this->heartbeat($request, $data['job']);
+        $tracks = $source->resolve($data['id'], min($plan->height, (int) $data['height']), $plan->seconds);
+        $ticket = Crypt::encryptString(json_encode(['purpose' => 'youtube', 'account' => $user->id, 'job' => $data['job'],
+            'until' => now()->addHour()->timestamp, 'tracks' => $tracks], JSON_THROW_ON_ERROR));
 
-            return Membership::locked($user, function ($user) use ($job, $settings) {
-                $existing = ReelTask::whereUserId($user->id)->lockForUpdate()->first();
-                if ($existing && $existing->expires_at->isPast()) {
-                    $existing->remove();
-                    $existing = null;
-                }
-                if ($existing) {
-                    return response()->json(['active_job'=>$existing->id, 'message'=>'A job is already open on your account. Finish it in the original tab or cancel it here.'],409);
-                }
-                abort_unless(Cache::store('database')->has('reel-worker-online'), 503, 'The video worker is offline. Please retry shortly.');
-                ReelTask::create(['id' => $job, 'user_id' => $user->id, 'settings' => $settings, 'state' => 'queued',
-                    'progress' => ['stage' => 'queued'], 'expires_at' => now()->addMinutes(30)]);
+        return response()->json(['ticket' => $ticket, 'sizes' => array_column($tracks, 'size'), 'block' => VideoSource::BLOCK])
+            ->header('Cache-Control', 'private, no-store');
+    }
 
-                return response()->json(['job' => $job, 'hosted' => true], 202);
-            });
-        }
-        ReelSlot::claim($user->id, $job, 3600);
+    public function chunk(Request $request, VideoSource $source)
+    {
+        $data = $request->validate(['ticket' => 'required|string|max:65536', 'track' => 'required|integer|between:0,1', 'offset' => 'required|integer|min:0|max:500000000']);
         try {
-            File::makeDirectory($dir, 0700);
-            File::put("$dir/status.json", '{"stage":"queued"}');
-            ExpireReels::dispatch($dir)->delay(now()->addHour());
-            BuildReels::dispatch($dir, $settings, $user->id, $job);
-        } catch (\Throwable $e) {
-            ReelSlot::release($user->id, $job);
-            throw $e;
+            $ticket = json_decode(Crypt::decryptString($data['ticket']), true);
+        } catch (DecryptException) {
+            abort(403);
         }
+        abort_unless(($ticket['purpose'] ?? null) === 'youtube' && $ticket['account'] === $request->user()->id, 403);
+        abort_if($ticket['until'] < time(), 410);
+        abort_unless(isset($ticket['tracks'][$data['track']]), 416);
+        $this->heartbeat($request, $ticket['job']);
+        $bytes = $source->read($ticket['tracks'][$data['track']], (int) $data['offset']);
 
-        return response()->json(['job' => $job], 202);
-    }
-
-    private function state(string $dir): array
-    {
-        $path = "$dir/status.json";
-        abort_unless(is_file($path) && ! is_file("$dir/cancel"), 404, 'Queue item expired. Start again.');
-
-        return json_decode(File::get($path), true) ?: ['stage' => 'queued'];
-    }
-
-    public function status(Request $request, string $job)
-    {
-        if ($this->hosted()) {
-            $task = $this->owned($request, $job);
-            $progress = $task->progress;
-            if ($task->state === 'queued') {
-                $progress['position'] = 1 + ReelTask::whereState('queued')->where('created_at', '<', $task->created_at)->count();
-            }
-
-            return response()->json($progress)->header('Cache-Control', 'private, no-store');
-        }
-
-        return response()->json($this->state($this->directory($request, $job)))->header('Cache-Control', 'no-store');
-    }
-
-    private function owned(Request $request, string $job): ReelTask
-    {
-        $task = ReelTask::whereUserId($request->user()->id)->findOrFail($job);
-        if ($task->expires_at->isPast()) {
-            ReelTask::sweep();
-            abort(410, 'Video job expired or the worker disconnected. Retry this video.');
-        }
-
-        return $task;
-    }
-
-    public function media(Request $request, string $job, string $file)
-    {
-        if ($this->hosted()) {
-            $task = $this->owned($request, $job);
-            abort_unless($task->state === 'ready', 404);
-            $dir = $task->directory();
-            abort_unless(is_file("$dir/$file.mp4"), 404);
-
-            return response()->file("$dir/$file.mp4", ['Content-Type' => 'video/mp4', 'Cache-Control' => 'private, no-store']);
-        }
-        $dir = $this->directory($request, $job);
-        abort_unless($this->state($dir)['stage'] === 'ready' && is_file("$dir/$file.mp4"), 404);
-
-        return response()->file("$dir/$file.mp4", ['Content-Type' => 'video/mp4', 'Cache-Control' => 'private, no-store']);
-    }
-
-    public function cancel(Request $request, string $job)
-    {
-        if ($this->hosted()) {
-            DB::transaction(fn () => ReelTask::whereUserId($request->user()->id)->lockForUpdate()->find($job)?->remove());
-
-            return response()->noContent();
-        }
-        $dir = $this->directory($request, $job);
-        ReelSlot::release($request->user()->id, $job);
-        if (is_dir($dir)) {
-            File::put("$dir/cancel", '1');
-            ExpireReels::dispatch($dir)->delay(now()->addSeconds(5));
-        }
-
-        return response()->noContent();
+        return response($bytes, 200, ['Content-Type' => 'application/octet-stream', 'Cache-Control' => 'private, no-store']);
     }
 }

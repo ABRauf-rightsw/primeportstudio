@@ -3,9 +3,7 @@
     "private": true,
     "type": "module",
     "scripts": {
-        "hosted-worker": "node scripts/start-worker.mjs",
-        "worker": "php artisan queue:work reels --queue=reels --timeout=1850 --sleep=1 --tries=1",
-        "start": "concurrently -k \"php artisan serve --host=127.0.0.1 --port=3131\" \"npm run worker\" \"npm run dev\"",
+        "start": "concurrently -k \"php artisan serve --host=127.0.0.1 --port=3131\" \"npm run dev\"",
         "build": "node build.mjs",
         "dev": "node build.mjs --watch"
     },

@@ -1,7 +1,7 @@
 <?php
 
 return [
-    'youtube' => ['worker_token' => env('REEL_WORKER_TOKEN'), 'python' => env('YOUTUBE_PYTHON', 'python'), 'ffmpeg' => env('YOUTUBE_FFMPEG', 'ffmpeg')],
+    'youtube' => ['php_only' => env('YOUTUBE_PHP_ONLY', false), 'python' => env('YOUTUBE_PYTHON', 'python')],
 
     /*
     |--------------------------------------------------------------------------

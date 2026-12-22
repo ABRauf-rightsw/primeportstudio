@@ -43,6 +43,8 @@ Route::middleware('guest')->group(function () {
     }
 });
 Route::post('/logout', [AccountController::class, 'logout'])->middleware('auth');
+Route::post('/projects/youtube/chunk',[YouTubeController::class,'chunk'])->middleware(['auth','can:active','throttle:300,1,reel-part']);
+
 Route::middleware(['auth', 'can:active', 'throttle:90,1'])->group(function () {
     foreach (['dashboard', 'projects', 'create', 'bulk', 'settings', 'billing'] as $page) {
         Route::get('/'.$page, [StudioController::class, 'show']);
@@ -50,10 +52,10 @@ Route::middleware(['auth', 'can:active', 'throttle:90,1'])->group(function () {
     Route::post('/settings', [AccountController::class, 'update'])->middleware('throttle:6,1,profile');
     Route::get('/allowance', [StudioController::class, 'allowance']);
     Route::post('/bulk/{operation}', [StudioController::class, 'bulk'])->whereIn('operation', ['check', 'export', 'zip']);
-    Route::get('/projects/youtube/{job}', [YouTubeController::class, 'status'])->whereUuid('job');
-    Route::get('/projects/youtube/{job}/{file}', [YouTubeController::class, 'media'])->whereUuid('job')->where('file', 'source|[0-9]{1,2}');
-    Route::delete('/projects/youtube/{job}', [YouTubeController::class, 'cancel'])->whereUuid('job');
-    Route::post('/projects/youtube', YouTubeController::class)->middleware('throttle:6,1,youtube-source');
+    Route::post('/projects/processing', [YouTubeController::class,'start']);
+    Route::post('/projects/processing/{job}', [YouTubeController::class,'heartbeat'])->whereUuid('job');
+    Route::delete('/projects/processing/{job}', [YouTubeController::class,'cancel'])->whereUuid('job');
+    Route::post('/projects/youtube', [YouTubeController::class,'resolve'])->middleware('throttle:6,1,youtube-source');
     Route::post('/projects/check', [StudioController::class, 'check']);
     Route::post('/projects', [StudioController::class, 'start']);
     Route::post('/projects/download', [StudioController::class, 'download']);

@@ -3,9 +3,8 @@ import { providers, openVideo, youtubeId } from "./media/source.js";
 import { photoVideo } from "./media/photo.js";
 
 const $ = (id) => document.getElementById(id);
-import { enqueue, showStage, discard, pending } from "./media/reel-queue.js";
+import { enqueue, showStage } from "./media/reel-queue.js";
 export function setupImport({ preview, clear, reference, limit }) {
-    let leaving = false;
     let selected,
         batch,
         request,
@@ -39,7 +38,6 @@ export function setupImport({ preview, clear, reference, limit }) {
         request = null;
         selected = batch = null;
         $("transfer").hidden = true;
-        $("cancel-existing").hidden = true;
         $("retry-source").hidden = true;
         clear();
         $("save-source").hidden = true;
@@ -93,10 +91,9 @@ export function setupImport({ preview, clear, reference, limit }) {
         const signal = request.signal;
         buttons();
         message("");
-        $("cancel-existing").hidden = true;
         $("retry-source").hidden = true;
         $("queue-label").textContent = yt()
-            ? "Video queue"
+            ? "Browser processing"
             : "Local processing";
         $("job-quality").textContent = $("quality").value + "p · 9:16";
         showStage("download", "Connecting…");
@@ -113,7 +110,7 @@ export function setupImport({ preview, clear, reference, limit }) {
                 input.input.dispose();
                 signal.throwIfAborted();
                 selected = blob;
-                discard(batch.job);
+
                 return true;
             }
             const image = blob.type.startsWith("image/");
@@ -142,7 +139,6 @@ export function setupImport({ preview, clear, reference, limit }) {
             return true;
         } catch (e) {
             if (token === version) {
-                if (yt() && !leaving) discard(pending()?.job);
                 showStage(
                     "failed",
                     signal.aborted ? "Cancelled" : "Import stopped",
@@ -176,13 +172,7 @@ export function setupImport({ preview, clear, reference, limit }) {
 
     return {
         blob: () => local() || selected,
-        batch: () =>
-            batch &&
-            ["maximum", "shortest", "longest"].every(
-                (k) => batch.data[k] === +$(k).value,
-            )
-                ? batch
-                : null,
+        audio: () => batch?.audio,
         async ready() {
             if (request) return false;
             if (local() || selected) return true;
@@ -196,7 +186,6 @@ export function setupImport({ preview, clear, reference, limit }) {
             return ok;
         },
         abort() {
-            leaving = true;
             request?.abort();
         },
     };
