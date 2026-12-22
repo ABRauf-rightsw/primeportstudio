@@ -110,25 +110,42 @@ export const providers = {
         return new Blob(chunks, { type });
     },
 };
-export async function openVideo(blob, limit) {
+export async function openVideo(blob, limit, audioBlob) {
+    const separate = audioBlob
+        ? new Input({ source: new BlobSource(audioBlob), formats: ALL_FORMATS })
+        : null;
     const input = new Input({
         source: new BlobSource(blob),
         formats: ALL_FORMATS,
     });
     try {
         const video = await input.getPrimaryVideoTrack(),
-            audio = await input.getPrimaryAudioTrack();
+            audio = await (separate || input).getPrimaryAudioTrack();
         if (
             !video ||
+            (separate && !audio) ||
             !(await video.canDecode()) ||
             (audio && !(await audio.canDecode()))
         )
             throw Error();
         const duration = await input.computeDuration();
         if (!(duration > 0 && duration <= limit)) throw Error();
-        return { video, audio, duration, input };
+        return {
+            video,
+            audio,
+            duration,
+            input: separate
+                ? {
+                      dispose() {
+                          input.dispose();
+                          separate.dispose();
+                      },
+                  }
+                : input,
+        };
     } catch {
         input.dispose();
+        separate?.dispose();
         throw Error(
             "Choose a playable video within " +
                 limit +

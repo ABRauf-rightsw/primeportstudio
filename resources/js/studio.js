@@ -1,4 +1,10 @@
-import { pending, showStage } from "./media/reel-queue.js";
+import {
+    acquire,
+    release,
+    analysisStage,
+    previewStage,
+    showStage,
+} from "./media/reel-queue.js";
 import { setupImport } from "./import-source.js";
 import { openVideo, youtubeId } from "./media/source.js";
 import { check, analyze, render } from "./media/engine.js";
@@ -37,7 +43,10 @@ function renderClip(row, height, signal, preview, index, count) {
     const parts = segments(row),
         length = parts.reduce((sum, p) => sum + p.length, 0);
     return render(parts, height, signal, preview, {
-        progress: (time) => progress((index + time / length) / count),
+        progress: (time) => {
+            progress((index + time / length) / count);
+            if (preview && creating) previewStage(index, count, time / length);
+        },
     });
 }
 function problem(text) {
@@ -294,6 +303,7 @@ async function prepare(signal) {
     source = await openVideo(
         blob,
         resume ? Math.max(+config.limit, resume.duration + 1) : +config.limit,
+        importer.audio(),
     );
     inputs.push(source);
     parts = {};
@@ -367,12 +377,11 @@ async function prepare(signal) {
     signal.throwIfAborted();
     const rows = manual
         ? [{ start, length, score: null }]
-        : (importer.batch()?.rows ??
-          (await analyze(source, details, stage, signal)));
+        : await analyze(source, details, analysisStage, signal);
     if (!rows.length)
         throw Error("No complete clips found. Choose a shorter length.");
     project = {
-        nonce: importer.batch()?.job ?? crypto.randomUUID(),
+        nonce: crypto.randomUUID(),
         title: file?.name || "Linked recording",
         youtube: yt,
         created: Date.now(),
@@ -387,6 +396,7 @@ async function prepare(signal) {
     };
     return { ...details, nonce: project.nonce, count: rows.length };
 }
+let creating = false;
 $("editor").onsubmit = async (event) => {
     event.preventDefault();
     if (!resume && !$("manual").checked) {
@@ -397,86 +407,111 @@ $("editor").onsubmit = async (event) => {
         if (!document.querySelector("[name=platform]:checked"))
             return problem("Select a platform.");
     }
-    if (busy || !(await importer.ready(!!resume))) return;
-    $("editor").hidden = true;
-    original.pause();
-    const signal = begin("Preparing source");
+    if (busy || creating) return;
+    $("error").hidden = true;
+    creating = true;
+    $("start").disabled = true;
     try {
-        const request = await prepare(signal);
-        signal.throwIfAborted();
-        const files = [];
-        let total = 0;
-        for (const row of project.rows) {
-            stage(
-                "Rendering preview " +
-                    (files.length + 1) +
-                    " of " +
-                    project.rows.length,
-            );
-            const cached =
-                request &&
-                !parts.intro &&
-                !parts.outro &&
-                !$("manual").checked &&
-                importer.batch()?.previews[files.length];
-            const blob =
-                cached ||
-                (await renderClip(
+        const lease = await acquire();
+        lease.addEventListener(
+            "abort",
+            () => {
+                importer.abort();
+                controller?.abort();
+            },
+            { once: true },
+        );
+        if (!(await importer.ready(!!resume))) return;
+        lease.throwIfAborted();
+        $("editor").hidden = true;
+        original.pause();
+        const signal = begin("Preparing source");
+        $("processing").hidden = true;
+        $("transfer").append($("cancel"));
+        $("job-quality").textContent = $("quality").value + "p · 9:16";
+        $("queue-label").textContent = "Browser processing";
+        showStage("analyze", "Preparing source", 0);
+        $("transfer").scrollIntoView({ block: "center" });
+        try {
+            const request = await prepare(signal);
+            signal.throwIfAborted();
+            const files = [];
+            let total = 0;
+            for (const row of project.rows) {
+                stage(
+                    "Rendering preview " +
+                        (files.length + 1) +
+                        " of " +
+                        project.rows.length,
+                );
+                previewStage(files.length, project.rows.length, 0);
+                const blob = await renderClip(
                     row,
                     288,
                     signal,
                     true,
                     files.length,
                     project.rows.length,
-                ));
-            total += blob.size;
-            if (total > 300000000)
-                throw Error(
-                    "This batch is too large for local previews. Choose fewer clips.",
                 );
-            files.push(blob);
-        }
-        signal.throwIfAborted();
-        stage("Finalizing previews");
-        $("cancel").disabled = true;
-        if (request) {
-            const result = await api("/projects", request).catch(async (e) => {
-                if (!(e instanceof TypeError)) throw e;
-                stage("Reconnecting to verify access");
-                return api("/projects", request);
-            });
-            allowance(result);
-            project.permit = result.permit;
-            project.expires = result.expires;
-        }
-        await persist();
-        releaseSource();
-        project.rows.forEach((row, i) => card(row, files[i], i));
-        if (!$("transfer").hidden)
-            showStage(
-                "ready",
-                files.length +
-                    (files.length === 1 ? " clip ready" : " clips ready"),
-                100,
+                total += blob.size;
+                if (total > 300000000)
+                    throw Error(
+                        "This batch is too large for local previews. Choose fewer clips.",
+                    );
+                files.push(blob);
+            }
+            signal.throwIfAborted();
+            stage("Finalizing previews");
+            $("cancel").disabled = true;
+            if (request) {
+                const result = await api("/projects", request).catch(
+                    async (e) => {
+                        if (!(e instanceof TypeError)) throw e;
+                        stage("Reconnecting to verify access");
+                        return api("/projects", request);
+                    },
+                );
+                allowance(result);
+                project.permit = result.permit;
+                project.expires = result.expires;
+            }
+            await persist();
+            releaseSource();
+            project.rows.forEach((row, i) => card(row, files[i], i));
+            if (!$("transfer").hidden)
+                showStage(
+                    "ready",
+                    files.length +
+                        (files.length === 1 ? " clip ready" : " clips ready"),
+                    100,
+                );
+            $("results").hidden = false;
+            $("results").scrollIntoView({ block: "start" });
+            $("all").click();
+            $("resume").hidden = true;
+            update();
+        } catch (e) {
+            inputs.forEach((s) => s.input.dispose());
+            inputs = [];
+            $("editor").hidden = false;
+            if (!$("transfer").hidden)
+                showStage("failed", "Processing stopped", 0);
+            problem(
+                signal.aborted
+                    ? "Cancelled before completion. No video credit used."
+                    : e.message,
             );
-        $("results").hidden = false;
-        $("results").scrollIntoView({ block: "start" });
-        $("all").click();
-        $("resume").hidden = true;
-        update();
+        } finally {
+            $("cancel").disabled = false;
+            $("processing").append($("cancel"));
+            end();
+        }
     } catch (e) {
-        inputs.forEach((s) => s.input.dispose());
-        inputs = [];
-        $("editor").hidden = false;
-        if (!$("transfer").hidden) showStage("failed", "Processing stopped", 0);
-        problem(
-            signal.aborted
-                ? "Cancelled before completion. No video credit used."
-                : e.message,
-        );
+        problem(e.message);
     } finally {
-        $("cancel").disabled = false;
-        end();
+        release();
+        creating = false;
+        $("start").disabled = false;
     }
 };
 function timing(item) {
@@ -706,17 +741,3 @@ window.addEventListener("beforeunload", (e) => {
         e.returnValue = true;
     }
 });
-
-const active = pending();
-if (!resumeId && active && !active.resume && active.data?.id) {
-    $("url").value = "https://youtu.be/" + active.data.id;
-    $("url").oninput();
-    for (const k of ["maximum", "shortest", "longest"])
-        $(k).value = active.data[k];
-    $("quality").value = active.data.height;
-    for (const t of document.querySelectorAll("[name=platform]"))
-        t.checked = active.platforms.includes(t.value);
-    for (const k of ["intro", "outro"]) if ($(k)) $(k).checked = !!active[k];
-    outputInfo();
-    $("editor").requestSubmit();
-}

@@ -31,8 +31,6 @@ return [
 
     'connections' => [
 
-        'reels' => ['driver' => 'database', 'table' => 'jobs', 'queue' => 'reels', 'retry_after' => 2000],
-
         'sync' => [
             'driver' => 'sync',
         ],

@@ -30,13 +30,13 @@
 <small>Choose 5–180 seconds within your platform limit. Fine-tune to tenths of a second in the editor.</small>
 </div></div></div><div id="branding-options"><div class="row">@foreach(['intro','outro'] as $type)@if($plan->$type)<label><input type="checkbox" id="{{ $type }}" autocomplete="off"> Include saved {{ $type }} (optional)</label>@endif @endforeach</div>
 </div></div></details>
-<small id="yt-notice" hidden>By creating shorts, you confirm you have the right to use this video. @if(config("services.youtube.worker_token")) YouTube videos are processed temporarily on our worker and transferred through private storage. @endif</small>
+<small id="yt-notice" hidden>By creating shorts, you confirm you have the right to use this video. Processing runs in this tab. Keep it open until your clips are ready.</small>
 <label class="rights"><input type="checkbox" id="rights" required> I have the right to use this video.</label>
 <button id="start">Create Shorts →</button>
 </form>
 <section hidden id="transfer" aria-label="Video progress">
-<div class="job-meta"><span id="queue-label">Video queue</span><span id="job-quality"></span></div>
-<div id="steps"><span>Queue</span><span>Download</span><span>Analyze</span><span>Clips</span><span>Ready</span></div>
+<div class="job-meta"><span id="queue-label">Browser processing</span><span id="job-quality"></span></div>
+<div id="steps"><span>Start</span><span>Download</span><span>Analyze</span><span>Clips</span><span>Ready</span></div>
 <div class="transfer-head"><div><span class="job-icon" aria-hidden="true"><i class="fa-solid fa-arrow-down"></i></span><strong id="transfer-title" role="status">Connecting…</strong></div><b id="transfer-percent">—</b></div>
 <svg class="speed-chart" aria-hidden="true" viewBox="0 0 600 60" preserveAspectRatio="none">
 <defs><linearGradient id="speed-fill" x1="0" y1="0" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".36"/><stop offset="100%" stop-color="currentColor" stop-opacity=".01"/></linearGradient></defs>
@@ -47,7 +47,7 @@
 <progress id="transfer-bar" aria-label="Stage progress" max="100"></progress>
 <div class="transfer-stats"><div>Downloaded<b id="transfer-size"></b></div><div>Speed<b id="transfer-speed"></b></div><div>Time left<b id="transfer-eta"></b></div></div>
 <button type="button" class="secondary" id="abort-source" hidden>Cancel job</button>
-<button type="button" class="secondary" id="cancel-existing" hidden>Cancel previous job</button>
+
 <button type="button" class="secondary" id="retry-source" hidden>Retry</button></section>
 <div role="status" aria-live="polite" id="import-status" hidden></div>
 <article id="processing" class="panel stack" hidden><div class="transfer-head"><h2 id="stage" aria-live="polite"></h2><b id="stage-percent"></b></div><progress id="stage-bar" max="100" aria-label="Current task"></progress><button class="secondary" id="cancel">Cancel processing</button></article>

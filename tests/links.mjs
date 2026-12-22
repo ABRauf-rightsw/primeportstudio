@@ -95,27 +95,20 @@ try {
             if (mode === "video") {
                 await p.route("**/projects/youtube", (r) =>
                     r.fulfill({
-                        status: 202,
-                        json: { job: "12345678-1234-4123-8123-123456789012" },
+                        json: {
+                            ticket: "test",
+                            sizes: [mp4.length],
+                            block: 2097152,
+                        },
                     }),
                 );
-                await p.route(
-                    "**/projects/youtube/12345678-1234-4123-8123-123456789012",
-                    (r) =>
-                        r.fulfill({
-                            json: {
-                                stage: "ready",
-                                rows: [
-                                    { start: 0, length: 5, score: 80 },
-                                    { start: 6, length: 5, score: 75 },
-                                ],
-                            },
-                        }),
-                );
-                await p.route(
-                    "**/projects/youtube/12345678-1234-4123-8123-123456789012/*",
-                    (r) => r.fulfill({ contentType: "video/mp4", body: mp4 }),
-                );
+                await p.route("**/projects/youtube/chunk", (r) => {
+                    const { offset } = r.request().postDataJSON();
+                    return r.fulfill({
+                        body: mp4.subarray(offset, offset + 2097152),
+                        contentType: "application/octet-stream",
+                    });
+                });
             }
             await p.uncheck("#rights");
             await p.fill("#url", yt);
@@ -138,7 +131,9 @@ try {
                     )
                         console.log(
                             r.status(),
-                            await r.json().catch(() => ({})),
+                            r.ok()
+                                ? (await r.json().catch(() => ({}))).sizes
+                                : (await r.json()).message,
                         );
                 });
                 if (process.argv.includes("--hd"))
@@ -151,10 +146,18 @@ try {
                 await p.fill("#" + key, key === "shortest" ? "5" : "6");
             await p.fill("#maximum", "2");
         }
+        p.on("response", (r) => {
+            if (r.url().includes("/projects/"))
+                console.log(
+                    r.status(),
+                    new URL(r.url()).pathname.split("/").slice(0, 3).join("/"),
+                );
+        });
         const check = p.waitForRequest(
             (r) => r.url().endsWith("/projects/check"),
             { timeout: 1900000 },
         );
+        check.catch(() => {});
         await p.click("#start");
         if (mode === "live") {
             if (process.argv.includes("--reload")) {
@@ -163,11 +166,18 @@ try {
                     { timeout: 60000 },
                 );
                 await p.reload();
+                await p.fill("#url", yt);
+                await p.fill("#maximum", "2");
+                await p.fill("#shortest", "5");
+                await p.fill("#longest", "6");
+                await p.click("#start");
             }
             await p.waitForSelector(
                 "#transfer[data-state=failed],#processing:visible,#results:visible,#error:visible",
                 { timeout: 1900000 },
             );
+            if (await p.isVisible("#error"))
+                throw Error(await p.innerText("#error"));
             if (await p.isVisible("#import-status"))
                 throw Error(await p.innerText("#import-status"));
         }

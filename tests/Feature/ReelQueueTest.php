@@ -2,12 +2,10 @@
 
 namespace Tests\Feature;
 
-use App\Jobs\BuildReels;
-use App\Jobs\ExpireReels;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\File;
-use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class ReelQueueTest extends TestCase
@@ -16,38 +14,53 @@ class ReelQueueTest extends TestCase
 
     protected $seed = true;
 
-    public function test_local_jobs_are_private_and_limited_to_the_plan(): void
+    public function test_sessions_are_exclusive_and_released_without_a_worker(): void
     {
-        Queue::fake();
-        $owner = User::factory()->create();
-        $this->actingAs($owner);
+        $endpoint = '/projects/processing';
+        $one = User::factory()->create();
+        $two = User::factory()->create();
+        $job = $this->actingAs($one)->postJson($endpoint)->assertCreated()->json('job');
+        $this->postJson($endpoint)->assertConflict();
+        $this->actingAs($two)->postJson($endpoint)->assertCreated();
+        $this->postJson("$endpoint/$job")->assertConflict();
+        $this->deleteJson("$endpoint/$job")->assertNoContent();
+        $this->actingAs($one)->postJson("$endpoint/$job")->assertNoContent();
+        $this->deleteJson("$endpoint/$job")->assertNoContent();
+        $this->postJson($endpoint)->assertCreated();
+        $this->travel(4)->minutes();
+        $this->postJson($endpoint)->assertCreated();
+        $this->assertDatabaseCount('jobs', 0);
+        $this->assertDatabaseCount('daily_quotas', 0);
+        $this->postJson('/api/reel-worker/claim')->assertNotFound();
+    }
+
+    public function test_browser_import_is_bound_to_owner_and_rejects_outside_hosts(): void
+    {
+        $user = User::factory()->create();
+        $job = $this->actingAs($user)->postJson('/projects/processing')->json('job');
+        $input = ['id' => 'abcdefghijk', 'job' => $job, 'height' => 1080, 'maximum' => 2, 'shortest' => 5, 'longest' => 10];
         $url = '/projects/youtube';
-        $data = ['id' => 'abcdefghijk', 'maximum' => 2, 'shortest' => 5, 'longest' => 10, 'height' => 1080];
-        $this->postJson($url, $data)->assertForbidden();
-        $this->app->detectEnvironment(fn () => 'local');
-        $this->withSession(['_token' => 'queue-test'])->withHeader('X-CSRF-TOKEN', 'queue-test');
-        $this->postJson($url, ['height' => 2160] + $data)->assertUnprocessable();
-        $this->postJson($url, ['id' => 'invalid'] + $data)->assertUnprocessable();
-        $job = $this->postJson($url, $data)->assertAccepted()->json('job');
-        $this->postJson($url, $data)->assertConflict();
-        $dir = Queue::pushed(BuildReels::class)->first()->directory;
-        try {
-            Queue::assertPushed(BuildReels::class, fn ($work) => $work->settings['height'] === 720 && $work->queue === 'reels');
-            Queue::assertPushed(ExpireReels::class);
-            $path = "$url/$job";
-            $this->getJson($path)->assertOk()->assertJsonPath('stage', 'queued');
-            $this->getJson("$path/source")->assertNotFound();
-            File::put("$dir/status.json", '{"stage":"ready"}');
-            File::put("$dir/source.mp4", 'fixture');
-            $this->get("$path/source")->assertOk();
-            $this->actingAs(User::factory()->create());
-            $this->getJson($path)->assertNotFound();
-            $this->getJson("$path/source")->assertNotFound();
-            $this->actingAs($owner)->deleteJson($path)->assertNoContent();
-            $this->getJson($path)->assertNotFound();
-            $this->assertDatabaseCount('daily_quotas', 0);
-        } finally {
-            File::deleteDirectory($dir);
-        }
+        $this->postJson($url, ['id' => 'invalid'] + $input)->assertUnprocessable();
+        $this->postJson($url, ['height' => 2160] + $input)->assertUnprocessable();
+        Http::fake(['www.youtube.com/*' => Http::response('ytInitialPlayerResponse = '.json_encode([
+            'videoDetails' => ['videoId' => $input['id'], 'lengthSeconds' => 100],
+            'playabilityStatus' => ['status' => 'OK'],
+            'streamingData' => ['adaptiveFormats' => [
+                ['mimeType' => 'video/mp4; codecs="avc1"', 'url' => 'https://media.googlevideo.com/videoplayback?v=video', 'height' => 720, 'contentLength' => 2000],
+                ['mimeType' => 'audio/mp4', 'url' => 'https://media.googlevideo.com/videoplayback?v=audio', 'bitrate' => 1000, 'contentLength' => 200],
+            ]],
+        ]).';</script>')]);
+        config(['services.youtube.php_only' => true]);
+        $ticket = $this->postJson($url, $input)->assertOk()->assertJsonPath('sizes', [2000, 200])->json('ticket');
+        $body = ['ticket' => $ticket, 'offset' => 0, 'track' => 0];
+        $this->postJson("$url/chunk", ['offset' => 100] + $body)->assertStatus(416);
+        $this->postJson("$url/chunk", ['ticket' => 'invalid'] + $body)->assertForbidden();
+        $this->actingAs(User::factory()->create())->postJson("$url/chunk", $body)->assertForbidden();
+        $this->actingAs($user);
+        $data = json_decode(Crypt::decryptString($ticket), true);
+        $data['tracks'][0]['url'] = 'https://example.org/videoplayback?x=1';
+        $this->postJson("$url/chunk", ['ticket' => Crypt::encryptString(json_encode($data))] + $body)->assertUnprocessable();
+        $this->deleteJson("/projects/processing/$job");
+        $this->postJson("$url/chunk", $body)->assertConflict();
     }
 }
