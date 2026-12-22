@@ -1,0 +1,7 @@
+<x-layout title="Settings" studio><h1>Account settings</h1>
+<div class="row item" id="local-picture"><img class="avatar" data-avatar hidden width="76" height="76" alt="Your profile photo"><label>Profile photo · this browser only<input type="file" name="avatar" accept="image/jpeg,image/png,image/webp"></label><button type="button" class="secondary">Remove photo</button><small role="status"></small></div><div class="grid">
+<form class="panel stack" method="post">@csrf<h2>Profile</h2>
+<label>Name<input name="name" value="{{ $u->name }}" required></label><label>Email<input type="email" name="email" value="{{ $u->email }}" required></label>
+<label>Current password<input type="password" required name="current_password"></label><label>New password (optional)<input type="password" name="password"></label><label>Confirm new password<input type="password" name="password_confirmation"></label><button>Save profile</button></form>
+<article id="assets" class="panel"><h2>Creator assets</h2><p>Saved on this device only. Use a private browser profile. Up to 20 MB and 10 seconds each.</p>
+@foreach(['intro','outro'] as $type)<div data-key="{{ $type }}" class="item stack"><b>{{ ucfirst($type) }}</b><span></span>@if($plan->$type)<input type="file" accept="video/*">@else<a href="/billing">Upgrade to add this asset →</a>@endif<button class="secondary">Remove</button></div>@endforeach</article></div></x-layout>
