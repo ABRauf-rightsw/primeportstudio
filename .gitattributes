@@ -13,5 +13,5 @@ CHANGELOG.md export-ignore
 /vendor/** -text
 /public/build/** -text
 
-/tools/linux-x64/yt-dlp binary
-/tools/linux-x64/qjs binary
+/tools/linux-x64/*/yt-dlp binary
+/tools/linux-x64/*/qjs binary
