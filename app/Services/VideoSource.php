@@ -16,7 +16,7 @@ final class VideoSource
     {
         abort_unless(function_exists('curl_init'), 503, 'YouTube import requires PHP cURL on this host.');
         $page = 'https://www.youtube.com/watch?v='.$id;
-        $command = $this->command();
+        $command = $this->runtime()['command'];
         if (! $command) {
             $info = $this->directFormats($page, $height);
         } else {
@@ -58,35 +58,79 @@ final class VideoSource
         return $tracks;
     }
 
-    private function command(): ?array
+    public function diagnostic(): string
     {
-        if (config('services.youtube.php_only') || ! function_exists('proc_open')) {
-            return null;
-        }
-        if (PHP_OS_FAMILY === 'Windows' && app()->environment('local')) {
-            return [config('services.youtube.python'), '-B', '-c',
-                'import sys; sys.path.insert(0,sys.argv.pop(1)); import yt_dlp; yt_dlp.main()', storage_path('app/private/reel-python'),
-                '--js-runtimes', 'node'];
-        }
-        $dir = base_path('tools/linux-x64');
-        if (PHP_OS_FAMILY !== 'Linux' || (function_exists('php_uname') && php_uname('m') !== 'x86_64') || ! is_executable("$dir/yt-dlp") || ! is_executable("$dir/qjs")) {
-            return null;
+        if (! function_exists('curl_init')) {
+            return 'Enable the PHP cURL extension.';
         }
 
-        return ["$dir/yt-dlp", '--js-runtimes', "quickjs:$dir/qjs"];
+        return $this->runtime()['status'];
+    }
+
+    private function runtime(): array
+    {
+        if (config('services.youtube.php_only')) {
+            return ['command' => null, 'status' => 'Direct streams only. Set YOUTUBE_PHP_ONLY=false and clear the configuration cache.'];
+        }
+        if (! function_exists('proc_open')) {
+            return ['command' => null, 'status' => 'Direct streams only. Ask the host whether proc_open is available for the domain PHP handler.'];
+        }
+        if (PHP_OS_FAMILY === 'Windows' && app()->environment('local')) {
+            return ['status' => 'Local Python importer selected.', 'command' => [config('services.youtube.python'), '-B', '-c',
+                'import sys; sys.path.insert(0,sys.argv.pop(1)); import yt_dlp; yt_dlp.main()', storage_path('app/private/reel-python'),
+                '--js-runtimes', 'node']];
+        }
+        $dir = base_path('tools/linux-x64');
+        if (PHP_OS_FAMILY !== 'Linux' || (function_exists('php_uname') && ! in_array(strtolower(php_uname('m')), ['x86_64', 'amd64', ''], true))) {
+            return ['command' => null, 'status' => 'Direct streams only. The bundled importer requires Linux x86-64.'];
+        }
+        if (! function_exists('is_executable') || ! is_executable("$dir/yt-dlp")) {
+            return ['command' => null, 'status' => 'Direct streams only. Check tools/linux-x64/yt-dlp and its execute permission on this host.'];
+        }
+        if (! is_executable("$dir/qjs")) {
+            return ['command' => ["$dir/yt-dlp"], 'status' => 'Limited importer. Check tools/linux-x64/qjs and its execute permission.'];
+        }
+
+        return ['command' => ["$dir/yt-dlp", '--js-runtimes', "quickjs:$dir/qjs"], 'status' => 'Bundled Linux importer selected. Stream availability depends on YouTube.'];
     }
 
     // PHP-only fallback for public recordings that expose direct, sized MP4 tracks.
     private function directFormats(string $page, int $height): array
     {
         try {
-            $html = Http::timeout(10)->withoutRedirecting()->get($page)->body();
+            $response = Http::accept('text/html')->timeout(12)->withoutRedirecting()->get($page);
         } catch (\Throwable) {
             abort(503, 'The host could not connect to YouTube. Choose a local file.');
         }
-        preg_match('/ytInitialPlayerResponse\s*=\s*(\{.*?\})\s*;\s*(?:var |<\/script>)/s', $html, $match);
-        $player = json_decode($match[1] ?? '', true);
-        abort_unless(($player['playabilityStatus']['status'] ?? '') === 'OK', 422, 'YouTube did not provide a playable public recording. Choose your video file.');
+        if ($response->status() === 429) {
+            throw YouTubeFailure::fromOutput('http error 429');
+        }
+        abort_unless($response->successful(), 503, 'YouTube did not return the video page to this host. Try later or choose a file.');
+        $html = $response->body();
+        $player = null;
+        // Decode one JSON object without assuming which statement follows it.
+        if (preg_match('/(?:\bytInitialPlayerResponse|window\[["\']ytInitialPlayerResponse["\']\])\s*=\s*\{/', $html, $match, PREG_OFFSET_CAPTURE)) {
+            $start = $match[0][1] + strlen($match[0][0]) - 1;
+            $depth = 0;
+            $quoted = false;
+            for ($i = $start, $length = strlen($html); $i < $length; $i++) {
+                $char = $html[$i];
+                if ($quoted && $char === '\\') {
+                    $i++;
+                } elseif ($char === '"') {
+                    $quoted = ! $quoted;
+                } elseif (! $quoted && $char === '{') {
+                    $depth++;
+                } elseif (! $quoted && $char === '}' && --$depth === 0) {
+                    $player = json_decode(substr($html, $start, $i - $start + 1), true);
+                    break;
+                }
+            }
+        }
+        $status = $player['playabilityStatus']['status'] ?? null;
+        abort_if($status === 'LOGIN_REQUIRED', 503, 'YouTube asked this server to sign in. Public videos can be affected. Try later or choose a video file.');
+        abort_if(! $status, 503, 'This host could not read the video details from YouTube. Try later or choose a file.');
+        abort_unless($status === 'OK', 422, 'YouTube did not allow playback on this server. Try another recording or choose a file.');
         $details = $player['videoDetails'] ?? [];
         $video = $audio = null;
         foreach ($player['streamingData']['adaptiveFormats'] ?? [] as $format) {
@@ -101,9 +145,28 @@ final class VideoSource
                 $audio = $entry;
             }
         }
-        abort_unless($video && $audio, 422, 'Direct MP4 tracks are unavailable on this host. Choose a file or direct video link.');
+        $tracks = $video && $audio ? [$video, $audio] : [];
+        if (! $tracks) {
+            // Progressive MP4 streams include audio in the same file.
+            $best = null;
+            foreach ($player['streamingData']['formats'] ?? [] as $format) {
+                $mime = $format['mimeType'] ?? '';
+                $h = (int) ($format['height'] ?? 0);
+                if (empty($format['url']) || isset($format['drmFamilies']) || ! str_contains($mime, 'avc1') || ! str_contains($mime, 'mp4a') || $h > $height || $h <= ($best['height'] ?? 0)) {
+                    continue;
+                }
+                $this->checkUrl($format['url']);
+                parse_str(parse_url($format['url'], PHP_URL_QUERY) ?? '', $query);
+                $size = (int) ($format['contentLength'] ?? $query['clen'] ?? 0);
+                if ($size > 0 && $size <= self::MAX) {
+                    $best = ['url' => $format['url'], 'filesize' => $size, 'height' => $h];
+                }
+            }
+            abort_unless($best, 503, 'This server could not obtain a direct MP4 from YouTube. Choose a file or direct video link.');
+            $tracks = [$best];
+        }
 
-        return ['id' => $details['videoId'] ?? null, 'duration' => $details['lengthSeconds'] ?? 0, 'is_live' => $details['isLive'] ?? false, 'requested_formats' => [$video, $audio]];
+        return ['id' => $details['videoId'] ?? null, 'duration' => $details['lengthSeconds'] ?? 0, 'is_live' => $details['isLive'] ?? false, 'requested_formats' => $tracks];
     }
 
     private function checkUrl(string $url): void

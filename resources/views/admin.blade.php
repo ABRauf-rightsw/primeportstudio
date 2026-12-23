@@ -10,6 +10,7 @@
 
 @elseif($section==='overview')
 @include('overview')
+<p class="panel"><strong>YouTube import</strong> · {{ app(\App\Services\VideoSource::class)->diagnostic() }}</p>
 @elseif($section==='customers')
 <h1>Customers</h1>
 <x-filters placeholder="Search name or email" :options="[''=>'All accounts','active'=>'Active','inactive'=>'Inactive']"/>
