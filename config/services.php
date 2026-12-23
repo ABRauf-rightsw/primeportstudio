@@ -1,7 +1,7 @@
 <?php
 
 return [
-    'youtube' => ['php_only' => env('YOUTUBE_PHP_ONLY', false), 'python' => env('YOUTUBE_PYTHON', 'python')],
+    'youtube' => ['php_only' => env('YOUTUBE_PHP_ONLY', false), 'python' => env('YOUTUBE_PYTHON', PHP_OS_FAMILY === 'Windows' ? 'python' : 'python3')],
 
     /*
     |--------------------------------------------------------------------------
