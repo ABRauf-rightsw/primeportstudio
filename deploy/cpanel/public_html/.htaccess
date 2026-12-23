@@ -1,0 +1,19 @@
+# PrimePortStudio cPanel rules
+DirectoryIndex index.php
+Options -Indexes -MultiViews
+RewriteEngine On
+
+# Keep ACME challenges available. Reject private paths before file checks.
+RewriteRule "(^|/)\.(?!well-known(?:/|$))" - [F,NC,L]
+RewriteRule ^(?:app|bootstrap|config|database|deploy|node_modules|primeportstudio|public|resources|routes|storage|tests|tools|vendor)(?:/|$) - [F,NC,L]
+RewriteRule ^(?:artisan|composer\.(?:json|lock)|package(?:-lock)?\.json)(?:/|$) - [F,NC,L]
+
+RewriteCond %{HTTP:Authorization} .
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+RewriteCond %{HTTP:X-XSRF-Token} .
+RewriteRule .* - [E=HTTP_X_XSRF_TOKEN:%{HTTP:X-XSRF-Token}]
+
+# Internal dispatch preserves the original URI, query string and HTTP method.
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule ^ index.php [END]

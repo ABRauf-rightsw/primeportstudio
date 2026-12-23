@@ -1,0 +1,4 @@
+---
+deployment:
+  tasks:
+    - /bin/bash "$HOME/primeportstudio/deploy/cpanel/publish.sh"

@@ -1,20 +1,87 @@
 # PrimePortStudio on cPanel
 
-Deploy GitHub main with the application outside the web root. Set the domain document root to public. The repository includes production Composer dependencies, compiled assets and the standalone Linux x86-64 importer. No desktop bridge, persistent queue listener, scheduled command, Node install, Python install or FFmpeg server is required for this deployment.
+Keep the fixed document root for **https://primeportofficial.com**. Use the prebuilt main branch containing this deployment configuration. No domain root change, server build, persistent video worker or storage symlink is required.
+
+```text
+$HOME/
+  primeportstudio/           private Git checkout, never a domain or alias
+    .env                     host only
+    app/ bootstrap/ config/ database/ storage/ vendor/ tools/
+    artisan composer.json composer.lock
+    public/                  original Laravel front controller and build
+    deploy/cpanel/           deployment templates and publisher
+  public_html/               only this directory is web accessible
+    .htaccess index.php      from deploy/cpanel/public_html/
+    build/ *.webp mark.svg favicon.ico
+```
+
+## Path audit
+
+- The repository root .htaccess is a Laragon guard that denies non-public paths. Never copy it to public_html. The original public/.htaccess strips trailing slashes with a 301 and dispatches missing files to index.php. Neither file redirects to /public. Leave both intact.
+- The original public/index.php uses its own parent directory for maintenance mode, Composer and bootstrap. The cPanel wrapper includes that file from the sibling checkout, keeping Laravel public_path() and Blade filemtime() tied to the original release. Republish matching assets after every update.
+- build.mjs uses esbuild, with no Vite manifest or dev server dependency. Blade references /build/app.js and /build/app.css. Fonts, module chunks, rank.worker.js, images and same-origin requests assume the domain root. There is no /public prefix or application subdirectory. Keep ASSET_URL unset.
+- No storage link is needed. Laravel defines a public disk and optional link, but image files use the private disk and controller routes such as /covers/{file}. This deployment deliberately denies /storage, including framework temporary storage URLs. Do not run storage:link or expose storage through an alias.
+- The cPanel rules pass Authorization and X-XSRF-Token through and dispatch requests internally without a 301. They do not rewrite to a different host, force a scheme, or add API or WebSocket routes. The app registers web routes and /up. Sanctum and a realtime server are not configured here.
 
 ## Initial deployment
 
-Use PHP 8.3 or later with cURL, OpenSSL, MySQL, GD, and the extensions required by Laravel. Enable HTTPS. Give the PHP account write access to storage and bootstrap/cache. Supply your production .env outside public. Use APP_ENV=production, APP_DEBUG=false, a stable APP_KEY, APP_URL, MySQL credentials, and secure session cookies. The old REEL_WORKER_TOKEN is unused and can be removed.
+1. Back up any existing site, database and hidden files outside the web root. Start with a dedicated public_html. Move old index files, application copies, nested checkouts, backups and symlinks out of it. Preserve .well-known and cPanel-managed files. The publisher never cleans unrelated files. Check that no addon domain, alias or symlink exposes the private checkout.
+2. In cPanel Git Version Control clone main to **$HOME/primeportstudio** (enter the actual home path). Use PHP 8.3+ for the domain and CLI with cURL, OpenSSL, MySQL, GD/WebP and Laravel's extensions. PHP must be able to read the sibling checkout under open_basedir and write storage and bootstrap/cache. Require Apache 2.4 or a compatible server allowing rewrite rules, DirectoryIndex and Options overrides. If Options is forbidden, have the host disable indexes and MultiViews and omit only that directive from the installed file.
+3. Enable TLS. Use just one HTTP-to-HTTPS redirect at the host or edge. Remove legacy redirects to /public, index.php or a subfolder, including cPanel Redirects. Do not add a second HTTPS redirect behind a proxy. Confirm Laravel sees HTTPS before allowing sign-in.
+4. In File Manager enable **Show Hidden Files**. If public_html/.htaccess exists, retain the host-generated PHP handler blocks and merge the entire deploy/cpanel/public_html/.htaccess including its marker. Remove conflicting application rules. The script installs missing entry files and stops on an unrecognized .htaccess or a different index.php. Review entry file changes manually on future upgrades.
+5. Put the production .env in **$HOME/primeportstudio/.env** with owner-only permissions where supported. Keep the existing APP_KEY stable on upgrades. For a fresh install set a unique key, database credentials and initial admin settings per README. Use these production overrides.
 
-Run from the checkout:
+```dotenv
+APP_ENV=production
+APP_DEBUG=false
+APP_URL=https://primeportofficial.com
+SESSION_DOMAIN=null
+SESSION_SECURE_COOKIE=true
+SESSION_HTTP_ONLY=true
+SESSION_SAME_SITE=lax
+SESSION_ENCRYPT=true
+DB_CONNECTION=mysql
+FILESYSTEM_DISK=local
+QUEUE_CONNECTION=sync
+CACHE_STORE=database
+SESSION_DRIVER=database
+```
+
+Leave ASSET_URL and SANCTUM_STATEFUL_DOMAINS unset. Configure production mail for password reset delivery.
+
+Before opening the site, run in cPanel Terminal
 
 ```sh
+cd "$HOME/primeportstudio"
 php artisan migrate --force
 php artisan db:seed --force
 php artisan optimize:clear
 ```
 
-Only seed on initial setup or a planned seed update. Use the initial admin credentials described in README. Pull main for updates and run migrations and optimize:clear as needed.
+Only seed on initial setup or a planned seed update. Remove the initial admin password from .env after seeding.
+
+In Git Version Control use **Deploy HEAD Commit** to run .cpanel.yml. On updates use **Update from Remote**, apply required migrations, clear caches, then **Deploy HEAD Commit**. Pulling alone does not refresh the public files. If the deployment button is unavailable, run `/bin/bash "$HOME/primeportstudio/deploy/cpanel/publish.sh"` or copy only the files listed in the layout via File Manager. Use the two entry templates, never the originals from public/. No npm or Composer install is needed on the host. Keep staging files and rollback copies outside public_html.
+
+## Post-deploy verification
+
+Run these GET requests from a terminal. Responses go to /dev/null so a misconfiguration cannot print secret contents. The first group must show 200, zero redirects and the expected content type. The private paths must give 403 or 404 directly, never a login page, redirect or successful response.
+
+```sh
+site=https://primeportofficial.com
+for path in / /login /login/ /blog /up /robots.txt /sitemap.xml /build/app.css /build/app.js /build/rank.worker.js /mark.svg /ride.webp; do
+  curl -sS -L --max-redirs 3 -o /dev/null -w "$path %{http_code} %{num_redirects} %{content_type}\n" "$site$path"
+done
+for path in /.env /.env.example /.git/config /.htaccess /storage/logs/laravel.log /storage/app/private/secret.txt /storage/framework/sessions/test /vendor/autoload.php /artisan /composer.json /composer.lock /public/index.php /primeportstudio/.env; do
+  curl -sS -o /dev/null -w "$path %{http_code}\n" "$site$path"
+done
+for url in http://primeportofficial.com/ "$site/dashboard"; do
+  curl -sS -L --max-redirs 3 -o /dev/null -w '%{http_code} %{num_redirects} %{url_effective}\n' "$url"
+done
+curl -sS -H 'Accept: application/json' -o /dev/null -w '%{http_code}\n' "$site/dashboard"
+curl -sS -X POST -o /dev/null -w '%{http_code}\n' "$site/login"
+```
+
+Expect HTTP to finish on the HTTPS homepage after one redirect. The signed-out dashboard should finish on /login after one redirect. JSON requests should get 401 and a login POST without a CSRF token should get 419. A curl redirect-limit error fails verification. In a browser, sign in, refresh /dashboard, open /create and sign out. Check DevTools for JS, CSS, fonts and images loading with correct MIME types and no mixed content. Verify a published cover loads via /covers/ and an unpublished cover is unavailable when signed out. If a private URL returns content, take the site offline and remove the exposed files or alias before continuing.
 
 ## Hosting requirements for public YouTube links
 
