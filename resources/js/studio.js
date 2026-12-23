@@ -416,8 +416,8 @@ $("editor").onsubmit = async (event) => {
         lease.addEventListener(
             "abort",
             () => {
-                importer.abort();
-                controller?.abort();
+                importer.abort(lease.reason);
+                controller?.abort(lease.reason);
             },
             { once: true },
         );
@@ -498,7 +498,9 @@ $("editor").onsubmit = async (event) => {
                 showStage("failed", "Processing stopped", 0);
             problem(
                 signal.aborted
-                    ? "Cancelled before completion. No video credit used."
+                    ? signal.reason?.name === "Error"
+                        ? signal.reason.message
+                        : "Cancelled before completion. No video credit used."
                     : e.message,
             );
         } finally {

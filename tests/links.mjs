@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 
 // Use an isolated seeded SQLite app at localhost:8024. For --live, set DB_DATABASE to that same temporary DB and use only authorized media.
-const base = "http://127.0.0.1:8024",
+const base = process.env.TEST_BASE || "http://127.0.0.1:8024",
     yt =
         process.env.TEST_VIDEO_URL ||
         "https://www.youtube.com/watch?v=LjG5F7EZnXI",
@@ -185,7 +185,7 @@ try {
         assert.equal(payload.intro, false);
         assert.equal(payload.outro, false);
         await p.waitForSelector("#results:visible,#error:visible", {
-            timeout: 90000,
+            timeout: mode === "live" ? 900000 : 90000,
         });
         console.log(
             await p.innerText("#error"),
@@ -217,8 +217,10 @@ try {
         if (mode !== "image") {
             assert.equal(await p.locator("#clips video").count(), 2);
             await p.click("#zip");
+            const download = await dl;
             const zip = await JSZip.loadAsync(
-                readFileSync(await (await dl).path()),
+                readFileSync(await download.path()),
+                { checkCRC32: true },
             );
             assert.equal(Object.keys(zip.files).length, 2);
             for (const f of Object.values(zip.files)) {
@@ -243,6 +245,7 @@ try {
                 unlinkSync(clipPath);
                 console.log(f.name, result);
                 assert.equal(result.streams[1].codec_name, "aac");
+                assert.equal(result.streams[0].codec_name, "h264");
                 assert.equal(result.streams[0].width, payload.height);
                 assert.equal(
                     result.streams[0].height,
@@ -253,6 +256,8 @@ try {
                         +result.format.duration < 6.1,
                 );
             }
+            if (mode === "live" && process.env.TEST_ZIP_PATH)
+                await download.saveAs(process.env.TEST_ZIP_PATH);
         } else {
             await p.locator("#clips .get-clip").first().click();
             const path = await (await dl).path();

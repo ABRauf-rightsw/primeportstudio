@@ -141,13 +141,17 @@ export function setupImport({ preview, clear, reference, limit }) {
             if (token === version) {
                 showStage(
                     "failed",
-                    signal.aborted ? "Cancelled" : "Import stopped",
+                    signal.aborted && signal.reason?.name === "AbortError"
+                        ? "Cancelled"
+                        : "Import stopped",
                     undefined,
                 );
                 $("retry-source").hidden = false;
                 message(
                     signal.aborted
-                        ? "Import cancelled. No credit used."
+                        ? signal.reason?.name === "Error"
+                            ? signal.reason.message
+                            : "Import cancelled. No credit used."
                         : e.message,
                 );
             }
@@ -185,8 +189,8 @@ export function setupImport({ preview, clear, reference, limit }) {
             if (!ok) $("import-status").scrollIntoView({ block: "center" });
             return ok;
         },
-        abort() {
-            request?.abort();
+        abort(reason) {
+            request?.abort(reason);
         },
     };
 }
