@@ -80,18 +80,19 @@ final class VideoSource
                 'import sys; sys.path.insert(0,sys.argv.pop(1)); import yt_dlp; yt_dlp.main()', storage_path('app/private/reel-python'),
                 '--js-runtimes', 'node']];
         }
-        $dir = base_path('tools/linux-x64');
+        $downloader = 'tools/linux-x64/2026.12.12/yt-dlp';
+        $runtime = 'tools/linux-x64/0.18.0/qjs';
         if (PHP_OS_FAMILY !== 'Linux' || (function_exists('php_uname') && ! in_array(strtolower(php_uname('m')), ['x86_64', 'amd64', ''], true))) {
             return ['command' => null, 'status' => 'Direct streams only. The bundled importer requires Linux x86-64.'];
         }
-        if (! function_exists('is_executable') || ! is_executable("$dir/yt-dlp")) {
-            return ['command' => null, 'status' => 'Direct streams only. Check tools/linux-x64/yt-dlp and its execute permission on this host.'];
+        if (! function_exists('is_executable') || ! is_executable(base_path($downloader))) {
+            return ['command' => null, 'status' => "Direct streams only. Check $downloader and its execute permission on this host."];
         }
-        if (! is_executable("$dir/qjs")) {
-            return ['command' => ["$dir/yt-dlp"], 'status' => 'Limited importer. Check tools/linux-x64/qjs and its execute permission.'];
+        if (! is_executable(base_path($runtime))) {
+            return ['command' => [base_path($downloader)], 'status' => "Limited importer. Check $runtime and its execute permission."];
         }
 
-        return ['command' => ["$dir/yt-dlp", '--js-runtimes', "quickjs:$dir/qjs"], 'status' => 'Bundled Linux importer selected. Stream availability depends on YouTube.'];
+        return ['command' => [base_path($downloader), '--js-runtimes', 'quickjs:'.base_path($runtime)], 'status' => 'Bundled Linux importer selected. Stream availability depends on YouTube.'];
     }
 
     // PHP-only fallback for public recordings that expose direct, sized MP4 tracks.

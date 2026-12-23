@@ -85,7 +85,7 @@ Expect HTTP to finish on the HTTPS homepage after one redirect. The signed-out d
 
 ## Hosting requirements for public YouTube links
 
-Check **Admin → YouTube import** on the overview page after deployment. This check uses the domain's PHP handler, which may differ from the terminal. If it reports direct streams only, check that YOUTUBE_PHP_ONLY is false, the two bundled files exist and are executable, and the host allows proc_open for this domain. With the provider's permission, restore missing execute bits on the original bundled files from the checkout with `chmod 755 tools/linux-x64/yt-dlp tools/linux-x64/qjs`. Never change permissions recursively.
+Check **Admin → YouTube import** on the overview page after deployment. This check uses the domain's PHP handler, which may differ from the terminal. If it reports direct streams only, check that YOUTUBE_PHP_ONLY is false, the two bundled files exist and are executable, and the host allows proc_open for this domain. With the provider's permission, restore missing execute bits on the original bundled files from the checkout with `chmod 755 tools/linux-x64/2026.12.12/yt-dlp tools/linux-x64/0.18.0/qjs`. Never change permissions recursively.
 
 Run `php artisan studio:youtube-check VIDEO_ID` from the checkout with the 11-character ID of a public recording to test resolution and the first block of each track. This uses no account quota and saves no recording. A successful terminal test does not establish web PHP permissions. A sign-in request from YouTube can affect public links. If the provider disallows execution and YouTube offers no direct stream, users can still use local files or accessible direct media URLs.
 

@@ -32,3 +32,10 @@ __pycache__/
 Homestead.json
 Homestead.yaml
 Thumbs.db
+
+# Ship the pinned Linux importer with cPanel checkouts.
+!/tools/
+!/tools/linux-x64/
+!/tools/linux-x64/*/
+!/tools/linux-x64/*/yt-dlp
+!/tools/linux-x64/*/qjs
