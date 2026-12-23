@@ -15,6 +15,22 @@ try {
     await p.locator("form.auth button").click();
     await p.waitForURL("**/dashboard");
     await p.goto(base + "/create", { waitUntil: "networkidle" });
+    for (const shared of [
+        "youtu.be/abcdefghijk?si=test",
+        "https://m.youtube.com/watch?v=abcdefghijk&t=2s",
+        "https://www.youtube.com/shorts/abcdefghijk?feature=share",
+        "https://www.youtube-nocookie.com/embed/abcdefghijk",
+        "https://www.youtube.com/live/abcdefghijk",
+        "https://youtube.com/v/abcdefghijk",
+    ]) {
+        await p.fill("#url", shared);
+        assert(await p.isVisible("#yt-notice"));
+        assert(
+            await p.locator("#url").evaluate((field) => field.validity.valid),
+        );
+    }
+    await p.fill("#url", "https://youtube.com.example.org/watch?v=abcdefghijk");
+    assert(await p.isHidden("#yt-notice"));
     let checks = 0;
     await p.route("**/projects/youtube", (r) => {
         if (++checks === 1)

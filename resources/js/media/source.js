@@ -2,29 +2,38 @@ import { Input, ALL_FORMATS, BlobSource } from "mediabunny";
 export function youtubeId(value) {
     let u;
     try {
-        u = new URL(value);
+        const text = value.trim();
+        u = new URL(
+            /^(?:[\w-]+\.)?(?:youtube(?:-nocookie)?\.com|youtu\.be)\//i.test(
+                text,
+            )
+                ? "https://" + text
+                : text,
+        );
     } catch {
         return null;
     }
-    if (!["http:", "https:"].includes(u.protocol)) return null;
+    if (!["http:", "https:"].includes(u.protocol) || u.username || u.password)
+        return null;
     const host = u.hostname.toLowerCase(),
         parts = u.pathname.split("/");
     let id;
-    if (host === "youtu.be") id = parts[1];
+    if (["youtu.be", "www.youtu.be"].includes(host)) id = parts[1];
     else if (
         [
             "youtube.com",
             "www.youtube.com",
             "m.youtube.com",
             "music.youtube.com",
+            "youtube-nocookie.com",
+            "www.youtube-nocookie.com",
         ].includes(host)
     ) {
-        id =
-            u.pathname === "/watch"
-                ? u.searchParams.get("v")
-                : ["shorts", "live", "embed"].includes(parts[1])
-                  ? parts[2]
-                  : null;
+        id = /^\/watch\/?$/.test(u.pathname)
+            ? u.searchParams.get("v")
+            : ["shorts", "live", "embed", "v"].includes(parts[1])
+              ? parts[2]
+              : null;
     }
     return /^[a-zA-Z0-9_-]{11}$/.test(id || "") ? id : null;
 }

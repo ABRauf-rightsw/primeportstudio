@@ -63,6 +63,8 @@ export function setupImport({ preview, clear, reference, limit }) {
         message(text);
     }
     $("url").oninput = () => {
+        if (yt() && !/^https?:\/\//i.test(direct()))
+            $("url").value = "https://" + direct();
         if (yt() && yt() === previous) {
             reference();
             return;
