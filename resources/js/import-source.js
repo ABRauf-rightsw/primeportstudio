@@ -18,6 +18,7 @@ export function setupImport({ preview, clear, reference, limit }) {
         $("import-status").textContent = text;
     };
     function buttons() {
+        $("source-filename").textContent = local()?.name || "Upload a video";
         $("rights").disabled = $("rights").parentElement.hidden = !!yt();
         $("yt-notice").hidden = !yt();
         $("fetch-source").hidden =

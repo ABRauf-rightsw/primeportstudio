@@ -42,7 +42,7 @@ const browser = await chromium.launch({ channel: "chrome", headless: true });
 try {
     for (const mode of process.argv.includes("--live")
         ? ["live"]
-        : ["video", "direct", "image"]) {
+        : ["local", "direct", "video", "image"]) {
         const p = await browser.newPage();
         p.on("pageerror", (e) => console.log(e.message));
         await p.goto(base + "/register");
@@ -138,6 +138,24 @@ try {
                 });
                 if (process.argv.includes("--hd"))
                     await p.selectOption("#quality", "1080");
+            }
+        } else if (mode === "local" || mode === "direct") {
+            assert(await p.isVisible("#file"));
+            assert.equal(await p.locator("#options #file").count(), 0);
+            await p.setInputFiles("#file", {
+                name: "my-video.mp4",
+                mimeType: "video/mp4",
+                buffer: mp4,
+            });
+            assert.equal(await p.inputValue("#url"), "");
+            assert.equal(await p.innerText("#source-filename"), "my-video.mp4");
+            if (mode === "direct") {
+                await p.fill("#url", origin + mode);
+                assert.equal(await p.inputValue("#file"), "");
+                assert.equal(
+                    await p.innerText("#source-filename"),
+                    "Upload a video",
+                );
             }
         } else await p.fill("#url", origin + mode);
         if (mode !== "image") {
@@ -273,7 +291,10 @@ try {
                 ]).toString(),
             );
         }
-        assert.equal(requests, ["live", "video"].includes(mode) ? 0 : 1);
+        assert.equal(
+            requests,
+            ["live", "video", "local"].includes(mode) ? 0 : 1,
+        );
         await p.close();
     }
 } finally {

@@ -5,6 +5,13 @@
 @if($used>=$plan->videos)<p id="limit-note">Today’s video allowance is used. <a class="more" href="/projects">Reopen a project</a> or start again after midnight PKT.</p>@endif
 <form class="panel stack" id="editor">
 <label id="links-field">Video link<input type="url" id="url" autocomplete="off" placeholder="Paste a YouTube or direct video link"></label>
+<div class="source-divider">or</div>
+<label class="drop source-picker">
+<input type="file" id="file" accept="video/*" aria-label="Choose a video from this device">
+<i class="fa-solid fa-arrow-up-from-bracket" aria-hidden="true"></i>
+<span><strong id="source-filename" aria-live="polite">Upload a video</strong><span>From this device · Up to {{ $plan->seconds / 60 }} min</span></span>
+<b>Browse</b>
+</label>
 
 <div class="row compact" id="clip-settings">
 <label>Number of clips<input id="maximum" type="number" min="1" max="{{ $plan->clips }}" required value="{{ min(3,$plan->clips) }}"></label>
@@ -14,7 +21,6 @@
 <div id="export-options" class="stack"><label>Video quality<select id="quality"><option value="720">720p · Faster</option><option value="1080" @disabled($plan->height < 1080)>1080p · {{ $plan->height < 1080 ? 'Upgrade required' : 'Full HD' }}</option></select></label><b>Platform</b><div class="row compact">@foreach($presets as $preset)<label class="choice"><input type="checkbox" name="platform" value="{{ $preset->id }}" data-height="{{ $preset->height }}" data-seconds="{{ $preset->seconds }}" @checked($preset->icon==="instagram" || (!$presets->contains("icon","instagram") && $loop->first))><i class="fa-brands fa-{{ $preset->icon }}"></i>{{ $preset->name }}</label>@endforeach</div><span id="reel-size"></span></div>
 <details id="options"><summary>More options</summary>
 <div class="stack">
-<label class="drop">Choose a video from this device<input type="file" id="file" accept="video/*"></label>
 
 <div class="row compact"><button type="button" class="secondary" id="fetch-source" hidden>Preview source</button><a id="save-source" hidden class="more" download>Download source</a></div>
 <div id="source-monitor" hidden>
