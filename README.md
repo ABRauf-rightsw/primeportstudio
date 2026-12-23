@@ -4,7 +4,7 @@ Laravel 13, PHP 8.3, Blade, ES modules and a portable esbuild-wasm build. Use a 
 
 ## cPanel
 
-The main branch contains production dependencies and browser assets. Follow [the launch checklist](LAUNCH.md). No npm or Composer install is needed on the host. Keep the checkout outside the public web root and point the domain to the public subdirectory. Keep .env on the host only. Browser editing works over HTTPS. See [cPanel import support](CPANEL.md) for host requirements. Users only need a browser.
+The main branch contains production dependencies and browser assets. Follow [the launch checklist](LAUNCH.md). No npm or Composer install is needed on the host. For primeportofficial.com keep the checkout in ~/primeportstudio and publish the [cPanel files](CPANEL.md) to ~/public_html. Keep .env on the host only. Browser editing works over HTTPS. See [cPanel import support](CPANEL.md) for host requirements. Users only need a browser.
 
 ## Local setup
 
@@ -56,7 +56,7 @@ Enable PHP GD with JPEG, PNG and WebP support. Use the ImageStore validation rul
 
 Basic includes one source and three distinct downloads per day. Creator costs PKR 1,000 per month for 5 sources and 25 downloads daily. Premium costs PKR 2,500 per month for 15 sources and 100 downloads daily. Edit plans and presets in /admin. Plan 1 is the fallback. ManualGateway creates a pending payment. Independently verify funds before marking paid. No card details, online settlement or recurring charges are handled. Same-plan renewals extend existing access. Cancellation ends access immediately. Expiry is reconciled on membership access. Bind a new PaymentGatewayInterface implementation for a live provider and implement its authenticated, idempotent settlement events separately.
 
-Before public use, configure MySQL, a unique APP_KEY, APP_ENV=production, APP_DEBUG=false, HTTPS APP_URL, SESSION_SECURE_COOKIE=true, SMTP and a monitored MAIL_FROM_ADDRESS. Local reset links use the log mailer. Set the web root to public, restrict trusted hostnames at the web server, protect logs, run migrations with seed data and build static assets. Run php artisan schedule:run every minute to remove stale daily counters hourly. Review pricing, policies, support details and jurisdiction-specific terms before accepting payments. Verify on your hosting, target devices and longest expected recordings.
+Before public use, configure MySQL, a unique APP_KEY, APP_ENV=production, APP_DEBUG=false, HTTPS APP_URL, SESSION_SECURE_COOKIE=true, SMTP and a monitored MAIL_FROM_ADDRESS. Local reset links use the log mailer. Expose only the public entry files and assets, restrict trusted hostnames at the web server, protect logs, run migrations with seed data and build static assets. Run php artisan schedule:run every minute to remove stale daily counters hourly. Review pricing, policies, support details and jurisdiction-specific terms before accepting payments. Verify on your hosting, target devices and longest expected recordings.
 
 ## Tests
 
