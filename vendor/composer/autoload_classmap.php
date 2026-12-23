@@ -35,6 +35,7 @@ return array(
     'App\\Services\\ReelSlot' => $baseDir . '/app/Services/ReelSlot.php',
     'App\\Services\\StudioAccess' => $baseDir . '/app/Services/StudioAccess.php',
     'App\\Services\\VideoSource' => $baseDir . '/app/Services/VideoSource.php',
+    'App\\Services\\YouTubeFailure' => $baseDir . '/app/Services/YouTubeFailure.php',
     'Attribute' => $vendorDir . '/symfony/polyfill-php80/Resources/stubs/Attribute.php',
     'Brick\\Math\\BigDecimal' => $vendorDir . '/brick/math/src/BigDecimal.php',
     'Brick\\Math\\BigInteger' => $vendorDir . '/brick/math/src/BigInteger.php',

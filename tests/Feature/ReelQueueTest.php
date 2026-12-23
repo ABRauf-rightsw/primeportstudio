@@ -51,7 +51,7 @@ class ReelQueueTest extends TestCase
             ]],
         ]).';</script>')]);
         config(['services.youtube.php_only' => true]);
-        $ticket = $this->postJson($url, $input)->assertOk()->assertJsonPath('sizes', [2000, 200])->json('ticket');
+        $ticket = $this->postJson($url, $input)->assertOk()->assertJsonPath('block', 1048576)->assertJsonPath('sizes', [2000, 200])->json('ticket');
         $body = ['ticket' => $ticket, 'offset' => 0, 'track' => 0];
         $this->postJson("$url/chunk", ['offset' => 100] + $body)->assertStatus(416);
         $this->postJson("$url/chunk", ['ticket' => 'invalid'] + $body)->assertForbidden();

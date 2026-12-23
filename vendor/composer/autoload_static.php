@@ -519,6 +519,7 @@ class ComposerStaticInit3a921214ce19d0dd34a40f7bd7d934d6
         'App\\Services\\ReelSlot' => __DIR__ . '/../..' . '/app/Services/ReelSlot.php',
         'App\\Services\\StudioAccess' => __DIR__ . '/../..' . '/app/Services/StudioAccess.php',
         'App\\Services\\VideoSource' => __DIR__ . '/../..' . '/app/Services/VideoSource.php',
+        'App\\Services\\YouTubeFailure' => __DIR__ . '/../..' . '/app/Services/YouTubeFailure.php',
         'Attribute' => __DIR__ . '/..' . '/symfony/polyfill-php80/Resources/stubs/Attribute.php',
         'Brick\\Math\\BigDecimal' => __DIR__ . '/..' . '/brick/math/src/BigDecimal.php',
         'Brick\\Math\\BigInteger' => __DIR__ . '/..' . '/brick/math/src/BigInteger.php',

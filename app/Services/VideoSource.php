@@ -3,11 +3,12 @@
 namespace App\Services;
 
 use Illuminate\Support\Facades\Http;
+use Symfony\Component\Process\Exception\ProcessTimedOutException;
 use Symfony\Component\Process\Process;
 
 final class VideoSource
 {
-    public const BLOCK = 2097152;
+    public const BLOCK = 1048576;
 
     private const MAX = 500000000;
 
@@ -31,16 +32,13 @@ final class VideoSource
             }
             try {
                 $process->setTimeout(26)->run();
+            } catch (ProcessTimedOutException) {
+                throw YouTubeFailure::fromOutput('timed out');
             } catch (\Throwable) {
                 abort(503, 'The hosting provider could not run the YouTube importer. Choose a file or direct video link.');
             }
             if (! $process->isSuccessful()) {
-                $error = strtolower($process->getErrorOutput());
-                abort_if(preg_match('/sign in|login|private video|members.only|age.restricted|drm protected/', $error), 422,
-                    'YouTube requires access to this recording. Choose another video or your original file.');
-                abort_if(preg_match('/permission denied|cannot execute|failed to load|glibc|not found/', $error), 503,
-                    'This host cannot start the YouTube importer. Use a file or direct video link.');
-                abort(422, 'No accessible MP4 stream was returned by YouTube. Retry later or choose your recording.');
+                throw YouTubeFailure::fromOutput($process->getErrorOutput());
             }
             $info = json_decode(trim($process->getOutput()), true);
         }
@@ -53,7 +51,7 @@ final class VideoSource
             $this->checkUrl($url);
             $size = (int) ($track['filesize'] ?? 0);
             abort_unless($size > 0 && $size <= self::MAX, 422, 'Choose a video with a known size under 500 MB.');
-            $tracks[] = ['url' => $url, 'size' => $size, 'agent' => $track['http_headers']['User-Agent'] ?? 'Mozilla/5.0'];
+            $tracks[] = ['url' => $url, 'size' => $size, 'block' => self::BLOCK, 'agent' => $track['http_headers']['User-Agent'] ?? 'Mozilla/5.0'];
         }
         abort_unless(count($tracks) >= 1 && count($tracks) <= 2 && array_sum(array_column($tracks, 'size')) <= self::MAX, 422, 'Choose a smaller video under 500 MB.');
 
@@ -116,8 +114,10 @@ final class VideoSource
     public function read(array $track, int $offset): string
     {
         $this->checkUrl($track['url']);
-        abort_if($offset < 0 || $offset % self::BLOCK !== 0 || $offset >= $track['size'], 416);
-        $end = min($offset + self::BLOCK, $track['size']) - 1;
+        // Tickets issued before this deployment still use 2 MiB offsets.
+        $block = $track['block'] ?? 2097152;
+        abort_if($offset < 0 || $offset % $block !== 0 || $offset >= $track['size'], 416);
+        $end = min($offset + $block, $track['size']) - 1;
         $size = $track['size'];
         $bytes = '';
         $ch = curl_init($track['url']);

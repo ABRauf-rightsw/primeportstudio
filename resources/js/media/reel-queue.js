@@ -113,6 +113,9 @@ async function request(path, opts) {
                   : error.message || "Could not open this video.",
         );
         failure.status = response.status;
+        failure.retryable =
+            response.status === 503 &&
+            response.headers.get("Retry-After") === "3";
         throw failure;
     }
     return response;
@@ -138,8 +141,14 @@ export async function acquire() {
             });
             refreshed = Date.now();
         } catch (e) {
-            if (!(e instanceof TypeError) || Date.now() - refreshed > 120000)
-                current.abort();
+            const temporary =
+                e instanceof TypeError || e.status >= 500 || e.status === 429;
+            if (!temporary || Date.now() - refreshed > 120000)
+                current.abort(
+                    new Error(
+                        "Could not renew this editing session. Retry the video.",
+                    ),
+                );
         }
     }, 45000);
     return current.signal;
@@ -166,8 +175,20 @@ export async function enqueue(id, signal) {
         shortest: +$("shortest").value,
         longest: +$("longest").value,
     });
-    const resolve = async () =>
-        (await request(endpoint, { method: "POST", body, signal })).json();
+    const resolve = async () => {
+        const attempt = async () =>
+            (await request(endpoint, { method: "POST", body, signal })).json();
+        try {
+            return await attempt();
+        } catch (error) {
+            if (!error.retryable || signal.aborted) throw error;
+            showStage("retry", "Rechecking the video in 3 seconds…");
+            await new Promise((done) => setTimeout(done, 3000));
+            signal.throwIfAborted();
+            showStage("connect", "Checking video again…");
+            return attempt();
+        }
+    };
     showStage("connect", "Checking video…");
     let meta = await resolve();
     const total = meta.sizes.reduce((a, b) => a + b, 0);
@@ -212,7 +233,10 @@ export async function enqueue(id, signal) {
                                 "The stream changed. Please retry the link.",
                             );
                         meta = fresh;
-                    } else if (!(e instanceof TypeError) && e.status !== 502)
+                    } else if (
+                        !(e instanceof TypeError) &&
+                        ![500, 502, 504].includes(e.status)
+                    )
                         throw e;
                     await new Promise((r) => setTimeout(r, attempt * 900));
                 }
