@@ -4,6 +4,7 @@ namespace App\Services;
 
 use Illuminate\Support\Facades\Http;
 use Symfony\Component\Process\Exception\ProcessTimedOutException;
+use Symfony\Component\Process\Exception\RuntimeException;
 use Symfony\Component\Process\Process;
 
 final class VideoSource
@@ -67,6 +68,34 @@ final class VideoSource
         return $this->runtime()['status'];
     }
 
+    // The official zipapp does not extract shared libraries into the temp directory.
+    private function pythonImporter(string $archive): ?array
+    {
+        if (! is_file($archive)) {
+            return null;
+        }
+        $candidates = [config('services.youtube.python')];
+        if (PHP_OS_FAMILY === 'Linux') {
+            array_push($candidates, 'python3', '/usr/bin/python3.14', '/usr/bin/python3.13', '/usr/bin/python3.12', '/usr/bin/python3.11');
+        }
+        foreach (array_unique(array_filter($candidates)) as $python) {
+            if (str_starts_with($python, '/') && ! @is_file($python)) {
+                continue;
+            }
+            try {
+                $probe = new Process([$python, '-I', '-B', '-c',
+                    'import sys, ssl, zlib; sys.exit(sys.version_info < (3, 11))'], base_path());
+                if ($probe->setTimeout(2)->run() === 0) {
+                    return [$python, '-I', '-B', $archive];
+                }
+            } catch (RuntimeException) {
+                // Other supported installations may still be available.
+            }
+        }
+
+        return null;
+    }
+
     private function runtime(): array
     {
         if (config('services.youtube.php_only')) {
@@ -75,24 +104,31 @@ final class VideoSource
         if (! function_exists('proc_open')) {
             return ['command' => null, 'status' => 'Direct streams only. Ask the host whether proc_open is available for the domain PHP handler.'];
         }
+        $downloader = 'tools/linux-x64/2026.12.12/yt-dlp';
+        $python = $this->pythonImporter(base_path($downloader.'.pyz'));
         if (PHP_OS_FAMILY === 'Windows' && app()->environment('local')) {
+            if ($python) {
+                return ['status' => 'Python zipapp selected.', 'command' => [...$python, '--js-runtimes', 'node']];
+            }
+
             return ['status' => 'Local Python importer selected.', 'command' => [config('services.youtube.python'), '-B', '-c',
                 'import sys; sys.path.insert(0,sys.argv.pop(1)); import yt_dlp; yt_dlp.main()', storage_path('app/private/reel-python'),
                 '--js-runtimes', 'node']];
         }
-        $downloader = 'tools/linux-x64/2026.12.12/yt-dlp';
         $runtime = 'tools/linux-x64/0.18.0/qjs';
         if (PHP_OS_FAMILY !== 'Linux' || (function_exists('php_uname') && ! in_array(strtolower(php_uname('m')), ['x86_64', 'amd64', ''], true))) {
             return ['command' => null, 'status' => 'Direct streams only. The bundled importer requires Linux x86-64.'];
         }
-        if (! function_exists('is_executable') || ! is_executable(base_path($downloader))) {
+        if (! $python && (! function_exists('is_executable') || ! is_executable(base_path($downloader)))) {
             return ['command' => null, 'status' => "Direct streams only. Check $downloader and its execute permission on this host."];
         }
-        if (! is_executable(base_path($runtime))) {
-            return ['command' => [base_path($downloader)], 'status' => "Limited importer. Check $runtime and its execute permission."];
+        $command = $python ?? [base_path($downloader)];
+        $status = $python ? 'Python zipapp selected.' : 'Standalone Linux importer selected. No compatible Python 3.11+ detected.';
+        if (! function_exists('is_executable') || ! is_executable(base_path($runtime))) {
+            return ['command' => $command, 'status' => "$status Check $runtime and its execute permission."];
         }
 
-        return ['command' => [base_path($downloader), '--js-runtimes', 'quickjs:'.base_path($runtime)], 'status' => 'Bundled Linux importer selected. Stream availability depends on YouTube.'];
+        return ['command' => [...$command, '--js-runtimes', 'quickjs:'.base_path($runtime)], 'status' => $status];
     }
 
     // PHP-only fallback for public recordings that expose direct, sized MP4 tracks.

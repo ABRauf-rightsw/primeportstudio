@@ -85,6 +85,10 @@ Expect HTTP to finish on the HTTPS homepage after one redirect. The signed-out d
 
 ## Hosting requirements for public YouTube links
 
+The importer prefers the bundled Python zipapp when the domain has Python 3.11+ with SSL and zlib. No pip install, daemon or background worker is required. Otherwise it selects the standalone Linux executable. Both paths need proc_open. QuickJS should be executable. The .pyz is read as data and needs no execute permission.
+
+If the standalone program reports a shared library mapping error such as libz.so.1, ask the provider for the absolute path to a supported Python interpreter. Set YOUTUBE_PYTHON to that path in .env, run php artisan config:clear and check for "Python zipapp selected" in the admin overview and CLI. If neither runtime works, ask the host to investigate library mapping permissions and account memory limits. Do not change system mount options.
+
 Check **Admin → YouTube import** on the overview page after deployment. This check uses the domain's PHP handler, which may differ from the terminal. If it reports direct streams only, check that YOUTUBE_PHP_ONLY is false, the two bundled files exist and are executable, and the host allows proc_open for this domain. With the provider's permission, restore missing execute bits on the original bundled files from the checkout with `chmod 755 tools/linux-x64/2026.12.12/yt-dlp tools/linux-x64/0.18.0/qjs`. Never change permissions recursively.
 
 Run `php artisan studio:youtube-check VIDEO_ID` from the checkout with the 11-character ID of a public recording to test resolution and the first block of each track. This uses no account quota and saves no recording. A successful terminal test does not establish web PHP permissions. A sign-in request from YouTube can affect public links. If the provider disallows execution and YouTube offers no direct stream, users can still use local files or accessible direct media URLs.
