@@ -74,11 +74,7 @@ final class VideoSource
         if (! is_file($archive)) {
             return null;
         }
-        $candidates = [config('services.youtube.python')];
-        if (PHP_OS_FAMILY === 'Linux') {
-            array_push($candidates, 'python3', '/usr/bin/python3.14', '/usr/bin/python3.13', '/usr/bin/python3.12', '/usr/bin/python3.11');
-        }
-        foreach (array_unique(array_filter($candidates)) as $python) {
+        foreach (self::pythonCandidates(PHP_OS_FAMILY, config('services.youtube.python')) as $python) {
             if (str_starts_with($python, '/') && ! @is_file($python)) {
                 continue;
             }
@@ -94,6 +90,25 @@ final class VideoSource
         }
 
         return null;
+    }
+
+    /** @return list<string> */
+    public static function pythonCandidates(string $os, ?string $configured): array
+    {
+        $paths = [$configured];
+        if ($os === 'Linux') {
+            $paths[] = 'python3';
+            foreach ([14, 13, 12, 11] as $minor) {
+                $paths[] = "/usr/bin/python3.$minor";
+                $paths[] = "/usr/local/bin/python3.$minor";
+                // CloudLinux can provide newer Python versions outside the default PATH.
+                $bin = "/opt/alt/python3$minor/bin";
+                $paths[] = "$bin/python3.$minor";
+                $paths[] = "$bin/python3";
+            }
+        }
+
+        return array_values(array_unique(array_filter($paths)));
     }
 
     private function runtime(): array
@@ -123,7 +138,7 @@ final class VideoSource
             return ['command' => null, 'status' => "Direct streams only. Check $downloader and its execute permission on this host."];
         }
         $command = $python ?? [base_path($downloader)];
-        $status = $python ? 'Python zipapp selected.' : 'Standalone Linux importer selected. No compatible Python 3.11+ detected.';
+        $status = $python ? "Python zipapp selected. Interpreter: {$python[0]}." : 'Standalone Linux importer selected. No compatible Python 3.11+ detected.';
         if (! function_exists('is_executable') || ! is_executable(base_path($runtime))) {
             return ['command' => $command, 'status' => "$status Check $runtime and its execute permission."];
         }
