@@ -44,9 +44,15 @@ class StudioAccess
     {
         abort_if(! $plan->active || $d['duration'] > $plan->seconds || $d['maximum'] > $plan->clips || ($d['intro'] && ! $plan->intro) || ($d['outro'] && ! $plan->outro), 403, 'These settings exceed your current plan.');
         $targets = Preset::findMany($d['platforms']);
-        abort_if($d['shortest'] > $d['duration'] || $targets->min('seconds') < $d['longest'] + $d['branding'], 422, 'Choose a shorter duration for this video or preset.');
+        $available = $targets->min('seconds') - $d['branding'];
+        abort_if($available < 1, 422, 'Remove the intro or outro to leave room for the video.');
+        $longest = min((int) $d['longest'], (int) $d['duration'], $available);
+        $shortest = min((int) $d['shortest'], $longest);
+        $maximum = min((int) $d['maximum'], intdiv((int) $d['duration'], $shortest));
+        $minimum = min((int) $d['minimum'], $maximum);
 
-        return ['height' => min($d['height'] ?? 1080, $plan->height, $targets->min('height')), 'targets' => $targets->pluck('name')];
+        return ['height' => min($d['height'] ?? 1080, $plan->height, $targets->min('height')), 'targets' => $targets->pluck('name'),
+            'clips' => compact('shortest', 'longest', 'minimum', 'maximum')];
     }
 
     // Always called under the account lock. A network retry must not spend a second video.
@@ -56,7 +62,7 @@ class StudioAccess
         $quota = DailyQuota::current($user);
         $receipts = $quota->receipts;
         $count = (int) $d['count'];
-        abort_if($count > $d['maximum'] || $count * $d['shortest'] > $d['duration'], 422, 'Invalid number of clips.');
+        abort_if($count > $settings['clips']['maximum'], 422, 'Invalid number of clips.');
         $expires = now('Asia/Karachi')->startOfDay()->addDays(7)->timestamp;
         $id = hash('sha256', json_encode([$user->id, $d['nonce'], $count, $settings['height'], (bool) $d['intro'], (bool) $d['outro'], $quota->day]));
         if (! isset($receipts[$id])) {

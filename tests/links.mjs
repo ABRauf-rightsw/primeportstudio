@@ -162,7 +162,14 @@ try {
             await p.locator("label:has-text('Facebook Reels') input").check();
             for (const key of ["shortest", "longest"])
                 await p.fill("#" + key, key === "shortest" ? "5" : "6");
-            await p.fill("#maximum", "2");
+            if (mode === "local") {
+                await p.fill("#shortest", "15");
+                await p.fill("#longest", "30");
+            }
+            await p.fill(
+                "#maximum",
+                mode === "local" || mode === "direct" ? "10" : "2",
+            );
         }
         p.on("response", (r) => {
             if (r.url().includes("/projects/"))
@@ -233,14 +240,21 @@ try {
         }
         const dl = p.waitForEvent("download", { timeout: 120000 });
         if (mode !== "image") {
-            assert.equal(await p.locator("#clips video").count(), 2);
+            const expected = mode === "local" ? 1 : 2;
+            assert.equal(await p.locator("#clips video").count(), expected);
+            if (mode === "local" || mode === "direct")
+                assert(
+                    (await p.innerText("#status")).includes(
+                        expected + " of 10",
+                    ),
+                );
             await p.click("#zip");
             const download = await dl;
             const zip = await JSZip.loadAsync(
                 readFileSync(await download.path()),
                 { checkCRC32: true },
             );
-            assert.equal(Object.keys(zip.files).length, 2);
+            assert.equal(Object.keys(zip.files).length, expected);
             for (const f of Object.values(zip.files)) {
                 const bytes = await f.async("nodebuffer");
                 const clipPath = "storage/qa/check-zip-" + process.pid + ".mp4";
@@ -269,10 +283,13 @@ try {
                     result.streams[0].height,
                     (payload.height * 16) / 9,
                 );
-                assert(
-                    +result.format.duration >= 5 &&
-                        +result.format.duration < 6.1,
-                );
+                if (mode === "local")
+                    assert(Math.abs(+result.format.duration - 12) < 0.1);
+                else
+                    assert(
+                        +result.format.duration >= 5 &&
+                            +result.format.duration < 6.1,
+                    );
             }
             if (mode === "live" && process.env.TEST_ZIP_PATH)
                 await download.saveAs(process.env.TEST_ZIP_PATH);

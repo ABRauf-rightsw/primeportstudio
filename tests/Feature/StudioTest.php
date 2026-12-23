@@ -91,6 +91,26 @@ class StudioTest extends TestCase
         $this->get('/dashboard')->assertOk()->assertSee('Basic');
     }
 
+    public function test_short_video_uses_only_the_clips_that_fit()
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+        Subscription::whereUserId($user->id)->update(['plan_id' => Plan::CREATOR]);
+        $request = ['source' => 'youtube', 'duration' => 49, 'minimum' => 10, 'maximum' => 10] + $this->source();
+        $this->postJson('/projects/check', $request)->assertOk()
+            ->assertJsonPath('clips.maximum', 3)->assertJsonPath('clips.minimum', 3);
+        $this->postJson('/projects', $request)->assertUnprocessable();
+        $this->postJson('/projects', ['count' => 3] + $request)->assertCreated();
+        $short = ['duration' => 4, 'count' => 1, 'nonce' => (string) \Illuminate\Support\Str::uuid()] + $request;
+        $this->postJson('/projects/check', $short)->assertOk()
+            ->assertJsonPath('clips.shortest', 4)->assertJsonPath('clips.longest', 4)
+            ->assertJsonPath('clips.maximum', 1);
+        $this->postJson('/projects', $short)->assertCreated();
+        $this->assertDatabaseHas('daily_quotas', ['user_id' => $user->id, 'videos' => 2]);
+        $this->postJson('/projects/check', ['duration' => 200, 'longest' => 180, 'platforms' => [4], 'intro' => true, 'branding' => 8] + $request)
+            ->assertOk()->assertJsonPath('clips.longest', 82);
+    }
+
     public function test_limits()
     {
         $this->travelTo(now('UTC')->setTime(18,59,59));
