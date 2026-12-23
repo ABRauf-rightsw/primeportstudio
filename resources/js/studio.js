@@ -147,8 +147,6 @@ function outputInfo() {
               ? " · One file per clip for all selected platforms"
               : "")
         : "Select a platform.";
-    $("longest").max = cap;
-    $("shortest").max = cap;
 }
 document
     .querySelectorAll("[name=platform]")
@@ -370,6 +368,10 @@ async function prepare(signal) {
         outro: !!parts.outro,
     };
     const preset = await api("/projects/check", details);
+    if (manual && length > preset.clips.longest)
+        throw Error(
+            "Shorten the manual cut or remove branding to fit this platform.",
+        );
     await check(
         preset.height,
         inputs.some((s) => s.audio),
@@ -377,7 +379,12 @@ async function prepare(signal) {
     signal.throwIfAborted();
     const rows = manual
         ? [{ start, length, score: null }]
-        : await analyze(source, details, analysisStage, signal);
+        : await analyze(
+              source,
+              { ...details, ...preset.clips },
+              analysisStage,
+              signal,
+          );
     if (!rows.length)
         throw Error("No complete clips found. Choose a shorter length.");
     project = {
@@ -625,7 +632,11 @@ function update() {
         remaining +
         " new downloads left today. Choose any clips. Same-day retries are free." +
         (cards.length < project.minimum
-            ? " Fewer complete moments fit than requested."
+            ? " Made " +
+              cards.length +
+              " of " +
+              project.minimum +
+              " requested clips to fit the video."
             : "");
 }
 $("all").onclick = () => {
